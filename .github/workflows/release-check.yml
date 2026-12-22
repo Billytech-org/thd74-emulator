@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT
+name: release-check
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  privacy-and-size:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Privacy, size and firmware check (tree and history)
+        env:
+          # One literal per line, kept as a repository secret so the list is never published.
+          RELEASE_CHECK_PATTERNS: ${{ secrets.RELEASE_CHECK_PATTERNS }}
+          # Secrets are not passed to pull requests from forks; require them everywhere else.
+          RELEASE_CHECK_REQUIRE_PRIVATE: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork && '0' || '1' }}
+        run: sh tools/release_check.sh --history
+      # gitleaks binary, not gitleaks-action (the action needs a licence key for organisations)
+      - name: gitleaks
+        run: |
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz | tar -xz -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP"/gitleaks detect --redact --log-opts=--all
+          "$RUNNER_TEMP"/gitleaks detect --redact --no-git

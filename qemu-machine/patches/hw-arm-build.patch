@@ -1,0 +1,29 @@
+SPDX-License-Identifier: GPL-2.0-or-later (modifications to QEMU, see NOTICE)
+diff --git a/hw/arm/Kconfig b/hw/arm/Kconfig
+index 6f5b2ad..3401bf2 100644
+--- a/hw/arm/Kconfig
++++ b/hw/arm/Kconfig
+@@ -727,3 +727,12 @@ config ARMSSE
+     select UNIMP
+     select SSE_COUNTER
+     select SSE_TIMER
++
++config THD74
++    bool
++    default y
++    depends on TCG && ARM
++    select UNIMP
++    select PFLASH_CFI02
++    select I2C
++    select SD
+diff --git a/hw/arm/meson.build b/hw/arm/meson.build
+index 4233a80..da9ca2d 100644
+--- a/hw/arm/meson.build
++++ b/hw/arm/meson.build
+@@ -111,5 +111,6 @@ arm_common_ss.add(when: 'CONFIG_VERSATILE', if_true: files('versatilepb.c'))
+ arm_common_ss.add(when: 'CONFIG_VEXPRESS', if_true: files('vexpress.c'))
+ 
+ arm_common_ss.add(files('boot.c'))
++arm_common_ss.add(when: 'CONFIG_THD74', if_true: files('thd74.c', 'omapl138_aintc.c', 'omapl138_timer.c', 'omapl138_i2c.c', 'omapl138_edma.c', 'omapl138_spi.c', 'omapl138_uart.c', 'thd74_dsp.c', 'thd74_submpu.c', 'thd74_ic730.c', 'omapl138_rtc.c', 'omapl138_usb.c', 'omapl138_mmcsd.c', 'c6x_dsp.c', 'c674x.c'))
+ 
+ hw_common_arch += {'arm': arm_common_ss}

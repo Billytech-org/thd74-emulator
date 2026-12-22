@@ -1,0 +1,19 @@
+# Build output and QEMU checkout
+/qemu-machine/qemu-src/
+/emu/build/
+__pycache__/
+*.pyc
+# Generated from TI dis6x output; not distributed (see docs/BUILD.md)
+/qemu-machine/src/c674x_dec32.h
+/qemu-machine/src/c674x_mn.h
+probe32.json
+# Anything Kenwood: users supply their own, it never enters this repository
+/firmware/
+*.exe
+*.d74
+*.chm
+*.bin
+*.dat
+*.zip
+# Private release-check pattern lists
+release_check_patterns*.txt

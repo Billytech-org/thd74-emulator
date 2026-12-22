@@ -1,0 +1,112 @@
+SPDX-License-Identifier: LGPL-2.1-or-later (modifies QEMU hw/block/pflash_cfi02.c, which is LGPL-2.1-or-later; see NOTICE)
+diff --git a/hw/block/pflash_cfi02.c b/hw/block/pflash_cfi02.c
+index 6f952fe..666e1bf 100644
+--- a/hw/block/pflash_cfi02.c
++++ b/hw/block/pflash_cfi02.c
+@@ -79,6 +79,8 @@ struct PFlashCFI02 {
+     uint8_t width;
+     uint8_t be;
+     int wcycle; /* if 0, the flash is read normally */
++    int wb_left; /* Write-to-Buffer: data words still expected */
++    int wb_lo, wb_hi; /* Write-to-Buffer: byte range programmed, saved at the end */
+     int bypass;
+     int ro;
+     uint8_t cmd;
+@@ -428,6 +430,49 @@ static void pflash_sector_erase(PFlashCFI02 *pfl, hwaddr offset)
+     timer_mod(&pfl->timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 50000);
+ }
+ 
++/*
++ * Program one word of a Write-to-Buffer sequence: bits can only go from 1 to 0.
++ * The backing file is written once for the whole buffer (pflash_wb_flush), not
++ * once per word: one blk_pwrite per 16-bit word made a 256-byte buffer cost
++ * 128 synchronous file writes, and the TH-D74's settings copy after a
++ * configuration load took minutes.
++ */
++static void pflash_program(PFlashCFI02 *pfl, hwaddr offset, uint64_t value,
++                           unsigned int width)
++{
++    uint8_t *p;
++
++    trace_pflash_data_write(pfl->name, offset, width, value);
++    if (!pfl->ro) {
++        p = (uint8_t *)pfl->storage + offset;
++        if (pfl->be) {
++            uint64_t current = ldn_be_p(p, width);
++            stn_be_p(p, width, current & value);
++        } else {
++            uint64_t current = ldn_le_p(p, width);
++            stn_le_p(p, width, current & value);
++        }
++        if (pfl->wb_hi <= pfl->wb_lo) {
++            pfl->wb_lo = offset;
++            pfl->wb_hi = offset + width;
++        } else {
++            pfl->wb_lo = MIN(pfl->wb_lo, (int)offset);
++            pfl->wb_hi = MAX(pfl->wb_hi, (int)(offset + width));
++        }
++    }
++    /* While programming, DQ7 holds the opposite of the programmed value. */
++    set_dq7(pfl, ~value);
++}
++
++/* Save the words a Write-to-Buffer sequence programmed (on 0x29, or on abort). */
++static void pflash_wb_flush(PFlashCFI02 *pfl)
++{
++    if (pfl->wb_hi > pfl->wb_lo) {
++        pflash_update(pfl, pfl->wb_lo, pfl->wb_hi - pfl->wb_lo);
++    }
++    pfl->wb_lo = pfl->wb_hi = 0;
++}
++
+ static void pflash_write(void *opaque, hwaddr offset, uint64_t value,
+                          unsigned int width)
+ {
+@@ -513,6 +558,17 @@ static void pflash_write(void *opaque, hwaddr offset, uint64_t value,
+         break;
+     case 2:
+         /* We finished an unlock sequence */
++        if (cmd == 0x25 && !pfl->bypass) {
++            /*
++             * Write to Buffer (AMD/Spansion S29GL): 0x25 at the sector
++             * address, then the word count - 1, the data words, and 0x29
++             * (Program Buffer to Flash) at the sector address. Programming
++             * is treated as immediate, like the single-word program.
++             */
++            pfl->cmd = 0x25;
++            trace_pflash_write_start(pfl->name, cmd);
++            break;
++        }
+         if (!pfl->bypass && boff != pfl->unlock_addr0) {
+             trace_pflash_write_failed(pfl->name, boff, cmd);
+             goto reset_flash;
+@@ -534,6 +590,11 @@ static void pflash_write(void *opaque, hwaddr offset, uint64_t value,
+         break;
+     case 3:
+         switch (pfl->cmd) {
++        case 0x25: /* Write to Buffer: word count - 1 */
++            pfl->wb_left = (value & 0xFFFF) + 1;
++            pfl->wb_lo = pfl->wb_hi = 0;
++            pfl->wcycle = 4;
++            return;
+         case 0x80: /* Erase */
+             /* We need another unlock sequence */
+             goto check_unlock0;
+@@ -589,6 +650,17 @@ static void pflash_write(void *opaque, hwaddr offset, uint64_t value,
+         }
+     case 4:
+         switch (pfl->cmd) {
++        case 0x25: /* Write to Buffer: data words, then confirm */
++            if (pfl->wb_left > 0) {
++                pfl->wb_left--;
++                pflash_program(pfl, offset, value, width);
++                return;
++            }
++            pflash_wb_flush(pfl);
++            if (cmd != 0x29) {
++                trace_pflash_write_invalid_command(pfl->name, cmd);
++            }
++            goto reset_flash;
+         case 0xA0: /* Program */
+             /* Ignore writes while flash data write is occurring */
+             /* As we suppose write is immediate, this should never happen */

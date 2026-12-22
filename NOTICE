@@ -1,0 +1,54 @@
+TH-D74 emulator
+Copyright (c) 2026 Billy G. Alexander and the TH-D74 emulator contributors
+
+This repository contains code under three licences. Every source file carries an
+SPDX-License-Identifier line that says which one applies to it.
+
+1. MIT (LICENSE)
+   Everything not listed below: the host tools in emu/ (run_qemu.sh, hmp_run.py,
+   hmp_session.py, qmp_shot.py), the C674x test programs and the TI dis6x helper
+   scripts in emu/c6x/ (*.py, *.sh, tests/), tools/, the build script
+   qemu-machine/setup.sh, the documentation and the CI configuration.
+
+2. GPL-2.0-or-later (LICENSES/GPL-2.0-or-later.txt)
+   * qemu-machine/src/*  - the TH-D74 machine model (thd74*, omapl138_*) and the C674x
+     DSP core and DSP subsystem (c674x*, c6x_dsp*).
+     Why: these files are compiled into QEMU and use QEMU's internal APIs, so they are
+     derivative of QEMU and must be under a licence compatible with QEMU's GPL-2.0.
+     The C674x core and DSP subsystem files are also built, outside QEMU, into the
+     stand-alone DSP simulators below, which keep the same licence.
+   * emu/c6x/dsprun.c, emu/c6x/c6xrun.c, emu/c6x/c6xdis.c - stand-alone DSP simulator
+     and disassembler built from those files.
+   * qemu-machine/patches/hw-arm-build.patch - modifies QEMU's hw/arm/Kconfig and
+     hw/arm/meson.build.
+
+3. LGPL-2.1-or-later (LICENSES/LGPL-2.1-or-later.txt)
+   * qemu-machine/patches/pflash-cfi02-write-buffer.patch - modifies QEMU's
+     hw/block/pflash_cfi02.c, which is LGPL-2.1-or-later; the change keeps its licence.
+
+QEMU
+   QEMU itself (https://www.qemu.org/) is licensed under the GNU GPL version 2 and is NOT
+   included in this repository. The build script fetches QEMU v11.1.1 from its upstream
+   repository (or uses a QEMU source tree or tarball you supply), applies the two patches
+   above and adds the machine files. A qemu-system-arm binary built this way is a
+   combined work under the GPL version 2; if you distribute such a binary you must
+   offer its complete corresponding source (QEMU v11.1.1, these patches and these files).
+
+Not included: Kenwood material
+   This repository contains no firmware, updater, image, font, manual or other material
+   from JVCKENWOOD Corporation. To run the emulator you must supply your own, legally
+   obtained Kenwood TH-D74 firmware updater, version V1.11, published by Kenwood for
+   owners of the radio. The emulator reads it on your computer; nothing derived from it
+   is distributed here or by this project.
+
+Not included: generated C674x decode tables
+   qemu-machine/src/c674x_dec32.h and c674x_mn.h are generated from the output of TI's
+   C6000 disassembler (dis6x). They are not distributed while the terms of the TI code
+   generation tools licence for such output are unresolved. tools/gen_tables.sh
+   regenerates them from your own installation of the TI C6000 code generation tools.
+
+Trademarks and affiliation
+   Kenwood and TH-D74 are trademarks of JVCKENWOOD Corporation. Texas Instruments, OMAP,
+   C6000 and C674x are trademarks of Texas Instruments. They are used only to identify
+   the hardware this software emulates. This project is not affiliated with, endorsed by
+   or sponsored by JVCKENWOOD Corporation or Texas Instruments.
