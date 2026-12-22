@@ -89,6 +89,13 @@ enum {
  * keys,rtc).
  * Add "time" to prefix each line with the guest (virtual) clock in seconds.
  */
+/*
+ * Speaker gate (AFBS high and SPMI low, see gpio_speaker in thd74.c): 1 while the
+ * radio's AF amplifier is on and unmuted. Written by the GPIO model, read by the
+ * DSP thread (audio-out-gate), with qatomic.
+ */
+extern int thd74_speaker_on;
+
 bool thd74_debug_on(const char *cat);
 const char *thd74_debug_time(void);
 #define thd74_debug(cat, fmt, ...) do { \

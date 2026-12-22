@@ -74,6 +74,13 @@
  * serializer slots 0 and 1, each word under the slot it plays in); an empty
  * string stops. AXR1 slot 0 is the speaker, AXR1 slot 1 the transmit
  * modulation, AXR14 slot 0 the Bluetooth headset (emu/audio_out.py).
+ * If FILE is a FIFO, audio-out streams instead (emu/panel/panel.py): the FIFO
+ * must already have a reader, writes never block, and blocks of 64 frames are
+ * dropped while the reader is behind. Likewise an audio-in FIFO is read as data
+ * arrives (a live microphone) and plays silence while it is empty.
+ * -global thd74-dsp.audio-out-gate=on zeroes channel 0 (the speaker) while the
+ * radio's speaker gate (AFBS/SPMI GPIOs, thd74.c gpio_speaker) is shut, so a
+ * recording holds what the loudspeaker would play.
  * qom-set /machine/dsp watch ADDR+LEN[@PC+LEN] (hex) counts DSP loads and stores
  * in a range by PC, optionally only from code in a PC range (dsp debug log, every
  * DSP second).
@@ -212,6 +219,17 @@ struct DspState {
     FILE *aout;                 /* thread only */
     int32_t aout_frame[4];
     uint64_t aout_frames;
+    bool aout_gate;             /* property: zero the speaker channel while the speaker gate is shut */
+    bool aout_stream;           /* thread only: aout_fd is a FIFO, written without blocking */
+    int aout_fd;
+    uint8_t aout_buf[64 * 16];  /* 64 frames (1.3 ms): one atomic pipe write */
+    size_t aout_bn;
+    uint64_t aout_dropped;      /* frames dropped because the FIFO reader was behind */
+    bool ain_stream;            /* thread only: ain_fd is a FIFO read as it arrives (live mic) */
+    int ain_fd;
+    uint8_t ain_buf[4096];
+    size_t ain_bn, ain_bp;
+    int ain_idle;               /* samples to play as silence before trying an empty FIFO again */
     uint8_t ain_ser, ain_slot;
     int ain_shift;
     int16_t *ain;               /* thread only */
@@ -616,13 +634,28 @@ static void sim_audio_out(void *opaque, int slot, int ser, uint32_t v)
     C6xDsp *d = s->core;
     int i;
 
-    if (!s->aout || slot > 1 || !d->mcasp.ntx) {
+    if ((!s->aout && !s->aout_stream) || slot > 1 || !d->mcasp.ntx) {
         return;
     }
     i = ser == d->mcasp.tx_ser[0] ? 0 : 1;
     s->aout_frame[i * 2 + slot] = (int32_t)v;
     if (ser == d->mcasp.tx_ser[d->mcasp.ntx - 1] && slot == d->mcasp.nslots - 1) {
-        fwrite(s->aout_frame, sizeof(s->aout_frame), 1, s->aout);
+        if (s->aout_gate && !qatomic_read(&thd74_speaker_on)) {
+            s->aout_frame[0] = 0;               /* speaker: the AF amplifier is off or muted */
+        }
+        if (s->aout_stream) {
+            memcpy(s->aout_buf + s->aout_bn, s->aout_frame, sizeof(s->aout_frame));
+            s->aout_bn += sizeof(s->aout_frame);
+            if (s->aout_bn == sizeof(s->aout_buf)) {
+                /* never stall the DSP for a slow reader: a full pipe drops the block */
+                if (write(s->aout_fd, s->aout_buf, s->aout_bn) != (ssize_t)s->aout_bn) {
+                    s->aout_dropped += s->aout_bn / sizeof(s->aout_frame);
+                }
+                s->aout_bn = 0;
+            }
+        } else {
+            fwrite(s->aout_frame, sizeof(s->aout_frame), 1, s->aout);
+        }
         memset(s->aout_frame, 0, sizeof(s->aout_frame));
         s->aout_frames++;
     }
@@ -633,6 +666,36 @@ static uint32_t sim_audio_in(void *opaque, int slot, int ser)
     DspState *s = opaque;
     uint32_t v;
 
+    if (s->ain_stream && ser == s->ain_ser && slot == s->ain_slot) {
+        int16_t x;
+
+        if (s->ain_bn - s->ain_bp < 2) {        /* refill; an empty pipe plays silence */
+            ssize_t n;
+
+            if (s->ain_idle > 0) {
+                s->ain_idle--;
+                return 0;
+            }
+            if (s->ain_bp < s->ain_bn) {
+                s->ain_buf[0] = s->ain_buf[s->ain_bp];
+                s->ain_bn = 1;
+            } else {
+                s->ain_bn = 0;
+            }
+            s->ain_bp = 0;
+            n = read(s->ain_fd, s->ain_buf + s->ain_bn, sizeof(s->ain_buf) - s->ain_bn);
+            if (n > 0) {
+                s->ain_bn += n;
+            }
+            if (s->ain_bn < 2) {
+                s->ain_idle = 240;              /* 5 ms: no read() per sample while nobody talks */
+                return 0;
+            }
+        }
+        memcpy(&x, s->ain_buf + s->ain_bp, 2);
+        s->ain_bp += 2;
+        return (uint32_t)(int32_t)le16_to_cpu(x) << s->ain_shift;
+    }
     if (!s->ain || ser != s->ain_ser || slot != s->ain_slot) {
         return 0;
     }
@@ -857,17 +920,31 @@ static void *sim_thread(void *opaque)
                 fclose(s->aout);
                 s->aout = NULL;
             }
-            if (path) {
-                s->aout = fopen(path, "wb");
+            if (s->aout_stream) {
+                close(s->aout_fd);
+                s->aout_stream = false;
             }
-            s->aout_frames = 0;
+            s->aout_bn = 0;
+            if (path) {
+                struct stat st;
+
+                if (stat(path, &st) == 0 && S_ISFIFO(st.st_mode)) {
+                    /* live stream (emu/panel): needs a reader already, never blocks */
+                    s->aout_fd = open(path, O_WRONLY | O_NONBLOCK);
+                    s->aout_stream = s->aout_fd >= 0;
+                } else {
+                    s->aout = fopen(path, "wb");
+                }
+            }
+            s->aout_frames = s->aout_dropped = 0;
             if (s->rec) {
                 rec_head(s, 'O');
-                fputc(s->aout != NULL, s->rec);
+                fputc(s->aout != NULL || s->aout_stream, s->rec);
             }
             BQL_LOCK_GUARD();
             thd74_debug("dsp", "audio-out %s: %s (transmit serializers AXR%d, AXR%d)",
-                        path ? path : "-", s->aout ? "recording" : "stopped",
+                        path ? path : "-",
+                        s->aout_stream ? "streaming" : s->aout ? "recording" : "stopped",
                         s->core->mcasp.ntx ? s->core->mcasp.tx_ser[0] : -1,
                         s->core->mcasp.ntx > 1 ? s->core->mcasp.tx_ser[1] : -1);
         }
@@ -881,20 +958,32 @@ static void *sim_thread(void *opaque)
             }
             g_free(s->ain);
             s->ain = NULL;
-            if (path && g_file_get_contents(path, &data, &len, NULL)) {
+            if (s->ain_stream) {
+                close(s->ain_fd);
+                s->ain_stream = false;
+            }
+            s->ain_bn = s->ain_bp = 0;
+            s->ain_idle = 0;
+            struct stat st;
+            if (path && stat(path, &st) == 0 && S_ISFIFO(st.st_mode)) {
+                /* live stream (emu/panel microphone): read as it arrives, silence when empty */
+                s->ain_fd = open(path, O_RDONLY | O_NONBLOCK);
+                s->ain_stream = s->ain_fd >= 0;
+            } else if (path && g_file_get_contents(path, &data, &len, NULL)) {
                 s->ain = (int16_t *)data;
                 s->ain_n = len / 2;
                 s->ain_pos = 0;
             }
             if (s->rec) {
                 rec_head(s, 'A');
-                fputc(s->ain != NULL, s->rec);
+                fputc(s->ain != NULL || s->ain_stream, s->rec);
                 fputc(s->ain_ser, s->rec);
                 fputc(s->ain_slot, s->rec);
                 fputc(s->ain_shift, s->rec);
             }
             BQL_LOCK_GUARD();
-            thd74_debug("dsp", "audio-in %s: %zu samples into AXR%u slot %u", path ? path : "-",
+            thd74_debug("dsp", "audio-in %s: %s%zu samples into AXR%u slot %u", path ? path : "-",
+                        s->ain_stream ? "live stream, " : "",
                         s->ain ? s->ain_n : 0, s->ain_ser, s->ain_slot);
         }
         if (qatomic_xchg(&s->watch_req, 0)) {
@@ -1490,6 +1579,7 @@ static const Property dsp_props[] = {
     DEFINE_PROP_UINT8("audio-in-ser", DspState, ain_ser, 0),
     DEFINE_PROP_UINT8("audio-in-slot", DspState, ain_slot, 0),
     DEFINE_PROP_INT32("audio-in-shift", DspState, ain_shift, 16),
+    DEFINE_PROP_BOOL("audio-out-gate", DspState, aout_gate, false),
 };
 
 static void dsp_class_init(ObjectClass *oc, const void *data)

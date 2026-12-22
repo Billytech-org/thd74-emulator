@@ -25,6 +25,7 @@
 #include "qapi/visitor.h"
 #include "qemu/error-report.h"
 #include "qemu/module.h"
+#include "qemu/atomic.h"
 #include "chardev/char.h"
 #include "hw/core/boards.h"
 #include "hw/core/cpu.h"
@@ -228,8 +229,11 @@ struct GpioState {
  * switches on the AF amplifier's regulator IC882, SPMI = GP0[0] (ball E4) drives the SP
  * MUTE switches Q881/Q883. The firmware raises AFBS and lowers SPMI when it opens a
  * received signal (with DSQ on, only after the code matches: chapter 21). The DSP's
- * speaker samples (audio-out, AXR1 slot 1) are what the codec gets, before this gate.
+ * speaker samples (audio-out channel 0, AXR1 slot 0) are what the codec gets, before this
+ * gate; thd74-dsp.audio-out-gate=on applies it to the recording.
  */
+int thd74_speaker_on;
+
 static void gpio_speaker(GpioState *s)
 {
     bool afbs = s->out[3] >> 30 & 1, spmi = s->out[0] & 1;
@@ -237,6 +241,7 @@ static void gpio_speaker(GpioState *s)
 
     if (on != s->speaker) {
         s->speaker = on;
+        qatomic_set(&thd74_speaker_on, on);
         thd74_debug("speaker", "speaker %s (AFBS %d, SPMI %d)", on ? "on" : "off", afbs, spmi);
     }
 }
@@ -345,6 +350,7 @@ static void gpio_reset(DeviceState *dev)
 
     s->binten = 0;
     s->speaker = false;
+    qatomic_set(&thd74_speaker_on, 0);
     for (int p = 0; p < 5; p++) {
         s->dir[p] = 0xffffffff;
         s->out[p] = s->ris[p] = s->fal[p] = s->stat[p] = 0;

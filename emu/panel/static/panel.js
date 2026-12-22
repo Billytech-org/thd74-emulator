@@ -1,17 +1,126 @@
 // SPDX-License-Identifier: MIT
-// TH-D74 emulator panel: LCD stream, keys, PTT, start/stop. Talks to emu/panel/panel.py.
+// TH-D74 emulator panel: LCD stream, keys, PTT, volume knob, start/stop. Talks to emu/panel/panel.py.
+// The radio is drawn from /art/layout.json: the art image, where the LCD goes, every key's hit area and
+// every label (see emu/panel/art/README.md).
 "use strict";
-(() => {
+(async () => {
   const $ = (id) => document.getElementById(id);
+  const status = $("status"), imageSel = $("image"), runBtn = $("run");
+  const layout = await (await fetch("/art/layout.json")).json();
+  buildRadio(layout);
   const lcd = $("lcd"), ctx = lcd.getContext("2d"), img = ctx.createImageData(240, 180);
-  const overlay = $("overlay"), overlayText = $("overlay-text"), status = $("status");
-  const imageSel = $("image"), runBtn = $("run");
+  const overlay = $("overlay"), overlayText = $("overlay-text");
   let state = { phase: "off" }, seq = -1;
   const want = new URLSearchParams(location.search).get("mode");
 
   const post = (path, body) => fetch(path, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}),
   }).then((r) => r.json()).then((s) => { if (s.phase) show(s); return s; }).catch(() => ({}));
+
+  // ------------------------------------------------------------- radio from the layout
+  function buildRadio(L) {
+    const root = $("radio"), pct = (v, of) => `${(100 * v / of).toFixed(3)}%`;
+    const place = (el, r) => {
+      el.style.left = pct(r.x, L.width); el.style.top = pct(r.y, L.height);
+      el.style.width = pct(r.w, L.width); el.style.height = pct(r.h, L.height);
+      return el;
+    };
+    const em = (px) => `calc(${px} / ${L.width} * var(--skin-w))`;     // art pixels -> page size
+    root.innerHTML = "";
+    const skin = document.createElement("div");
+    skin.className = "skin";
+    skin.style.setProperty("--art-w", L.width);
+    skin.style.setProperty("--art-h", L.height);
+    const colors = L.colors || {};
+    if (colors.label) skin.style.setProperty("--label", colors.label);
+    if (colors.sub) skin.style.setProperty("--sub", colors.sub);
+    if (colors.press) skin.style.setProperty("--press", colors.press);
+    const art = document.createElement("img");
+    art.className = "art"; art.alt = ""; art.draggable = false;
+    art.src = `/art/${L.art}`;
+    art.addEventListener("load", () => { skin.dataset.art = "loaded"; });
+    art.addEventListener("error", () => { skin.dataset.art = "missing"; });
+    skin.append(art);
+    const frame = place(document.createElement("div"), L.lcd);
+    frame.className = "lcd-frame";
+    frame.innerHTML = '<canvas id="lcd" width="240" height="180" aria-label="LCD"></canvas>' +
+                      '<div id="overlay" class="overlay"><span id="overlay-text">off</span></div>';
+    skin.append(frame);
+    for (const t of L.labels || []) {
+      const el = document.createElement("div");
+      el.className = "label";
+      el.textContent = t.text;
+      el.style.left = pct(t.x, L.width); el.style.top = pct(t.y, L.height);
+      el.style.fontSize = em(t.size || 12);
+      if (t.color) el.style.color = t.color;
+      if (t.weight) el.style.fontWeight = t.weight;
+      if (t.spacing) el.style.letterSpacing = `${t.spacing}em`;
+      skin.append(el);
+    }
+    for (const k of L.keys) {
+      const b = place(document.createElement("button"), k);
+      b.className = `key shape-${k.shape || "rect"}`;
+      b.dataset.key = k.key;
+      b.title = k.title || k.key;
+      const fs = k.size || (k.shape === "side" ? 13 : k.sub ? 19 : 15);
+      b.innerHTML = `<b style="font-size:${em(fs)}"></b>` + (k.sub ? `<i style="font-size:${em(10.5)}"></i>` : "");
+      b.querySelector("b").textContent = k.label ?? k.key;
+      if (k.sub) b.querySelector("i").textContent = k.sub;
+      skin.append(b);
+    }
+    if (L.knob) {
+      const kn = place(document.createElement("div"), L.knob);
+      kn.className = "knob"; kn.id = "knob"; kn.tabIndex = 0;
+      kn.setAttribute("role", "slider");
+      kn.setAttribute("aria-label", "Volume knob");
+      kn.innerHTML = `<span class="knob-val" style="font-size:${em(12)}"></span>`;
+      skin.append(kn);
+    }
+    root.append(skin);
+    const fit = () => {                                   // as large as fits, art aspect kept
+      const avail = window.innerHeight - root.getBoundingClientRect().top - 40;
+      const w = Math.max(240, Math.min(root.clientWidth - 8, avail * L.width / L.height, L.width * 1.5));
+      skin.style.setProperty("--skin-w", `${w}px`);
+    };
+    fit();
+    window.addEventListener("resize", fit);
+  }
+
+  // ------------------------------------------------------------- volume knob (ADC CH3)
+  const knob = $("knob");
+  let vol = (layout.knob && layout.knob.value) || 128, volTimer = null;
+  function setVol(v, send = true) {
+    const k = layout.knob || { min: 0, max: 200 };
+    vol = Math.max(k.min, Math.min(k.max, Math.round(v)));
+    if (knob) {
+      knob.setAttribute("aria-valuenow", vol);
+      knob.title = `Volume knob ${vol} (wheel, drag or + / -)`;
+      knob.querySelector(".knob-val").textContent = vol;
+      knob.style.setProperty("--turn", (vol - k.min) / (k.max - k.min));
+    }
+    if (send) {
+      clearTimeout(volTimer);
+      volTimer = setTimeout(() => post("/api/volume", { value: vol }), 80);
+    }
+  }
+  if (knob) {
+    setVol(vol, false);
+    knob.addEventListener("wheel", (e) => { e.preventDefault(); setVol(vol + (e.deltaY < 0 ? 4 : -4)); }, { passive: false });
+    knob.addEventListener("pointerdown", (e) => {
+      knob.setPointerCapture(e.pointerId);
+      const y0 = e.clientY, v0 = vol;
+      knob.classList.add("held");
+      const move = (m) => setVol(v0 + (y0 - m.clientY));
+      const up = () => { knob.classList.remove("held"); knob.removeEventListener("pointermove", move);
+                         knob.removeEventListener("pointerup", up); };
+      knob.addEventListener("pointermove", move);
+      knob.addEventListener("pointerup", up);
+    });
+    knob.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowUp" || e.key === "ArrowRight") { e.preventDefault(); e.stopPropagation(); setVol(vol + 4); }
+      if (e.key === "ArrowDown" || e.key === "ArrowLeft") { e.preventDefault(); e.stopPropagation(); setVol(vol - 4); }
+    });
+  }
 
   // ------------------------------------------------------------- state
   function show(s) {
@@ -33,7 +142,10 @@
       text = `Booting… (about 2-3 minutes)\n${s.elapsed} s` + (prev ? `, last boot took ${prev} s` : "");
       status.textContent = `${label ? label.label : s.mode}: booting ${s.elapsed} s`;
     } else {
-      status.textContent = `${label ? label.label : s.mode}` + (s.ptt ? ": TX" : ": running");
+      const sp = s.audio && s.audio.rate ? s.audio.rate / 48000 : 1;   // DSP simulator speed
+      status.textContent = `${label ? label.label : s.mode}` + (s.ptt ? ": TX" : ": running") +
+        (sp < 0.95 ? ` (sound ${sp.toFixed(2)}x)` : "");
+      status.title = sp < 0.95 ? "The DSP simulator runs slower than real time on this computer, so sound has gaps" : "";
     }
     status.className = "status " + (s.phase === "ready" ? (s.ptt ? "tx" : "ready") : "");
     overlay.classList.toggle("hidden", s.phase === "ready");
@@ -99,7 +211,9 @@
   for (let i = 0; i <= 9; i++) KB[String(i)] = String(i);
   const kbKey = (e) => KB[e.key] || KB[e.key.toLowerCase()];
   window.addEventListener("keydown", (e) => {
-    if (e.target === imageSel || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.target === imageSel || e.target.tagName === "INPUT" || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.key === "+" || e.key === "=") { e.preventDefault(); setVol(vol + 4); return; }
+    if (e.key === "-") { e.preventDefault(); setVol(vol - 4); return; }
     const k = kbKey(e);
     if (!k) return;
     e.preventDefault();
@@ -108,7 +222,6 @@
   window.addEventListener("keyup", (e) => { const k = kbKey(e); if (k) { e.preventDefault(); release(k); } });
   window.addEventListener("blur", () => { for (const k of [...held.keys()]) release(k); });
 
-  $("vol").addEventListener("change", (e) => post("/api/volume", { value: +e.target.value }));
   runBtn.addEventListener("click", () => {
     if (state.phase === "off") post("/api/start", { mode: imageSel.value });
     else post("/api/stop");
@@ -120,7 +233,9 @@
       post("/api/reset", { mode: imageSel.value });
   });
 
-  window.thd74 = { press, release, post, state: () => state };   // for artwork scripts (art/panel.js)
+  // for artwork scripts (art/panel.js) and tests; ptt_local = PTT held on this page (gates the microphone)
+  window.thd74 = { press, release, post, setVol, layout, state: () => ({ ...state, ptt_local: held.has("PTT") }) };
+  document.dispatchEvent(new CustomEvent("thd74:ready"));
   poll();
   frames();
 })();

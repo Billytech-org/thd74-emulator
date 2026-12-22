@@ -3,13 +3,14 @@
 An emulator for the Kenwood TH-D74 handheld transceiver: a QEMU machine model of its TI OMAP-L138
 (ARM926EJ-S application processor) with the board's peripherals, and a cycle-counting simulator of the
 C674x DSP that runs the radio's own DSP program. It boots the radio's stock firmware to its normal
-screens, takes key presses and PTT, and produces receive and transmit audio as files.
+screens, takes key presses and PTT, and produces receive and transmit audio: as files, or live in the
+browser front panel (speaker out, microphone in).
 
 > **Status: pre-release.** This repository is being prepared for publication. The QEMU machine and the
 > DSP simulator are complete enough to boot and operate stock firmware, but the importer that turns
 > your own firmware updater into a flash image is not in this repository yet, the front panel
-> (`emu/panel/`, a local web page: live LCD, keys, PTT) is a first version without sound or artwork, and only
-> a Linux (or WSL) build is documented. Expect
+> (`emu/panel/`, a local web page: live LCD, keys, PTT, sound, microphone, our own artwork) is a first
+> version, and only a Linux (or WSL) build is documented. Expect
 > interfaces to change.
 
 ## Bring your own Kenwood updater
@@ -36,7 +37,7 @@ and the CI check refuse firmware-like files.
 | `qemu-machine/patches/` | two small patches to QEMU v11.1.1 (build wiring, a CFI flash write-buffer command) |
 | `qemu-machine/setup.sh` | fetches QEMU v11.1.1, applies the patches, builds `qemu-system-arm` |
 | `emu/` | run and drive the machine: `run_qemu.sh`, `hmp_run.py` (timed monitor scripts), `hmp_session.py` (a background session: keys, screenshots), `qmp_shot.py` |
-| `emu/panel/` | the front panel: a local web server (`panel.py`) with a live LCD, keypad and PTT; a systemd user unit; Windows shortcuts for WSL |
+| `emu/panel/` | the front panel: a local web server (`panel.py`) with a live LCD, keypad, PTT, the radio's speaker in the browser (WebAudio) and your microphone on PTT, drawn on our own front-panel art (`art/`, replaceable); a headless-Chromium test; a systemd user unit; Windows shortcuts for WSL. See [docs/PANEL.md](docs/PANEL.md) |
 | `emu/c6x/` | stand-alone C674x simulator (`dsprun`, `c6xrun`, `c6xdis`) and its cross-checks against TI's tools |
 | `tools/` | `gen_tables.sh` (C674x decode tables from your TI compiler), `dsp_elf.py`, `release_check.sh` |
 

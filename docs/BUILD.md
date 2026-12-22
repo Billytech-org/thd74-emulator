@@ -72,7 +72,9 @@ working copy under `~/.local/state/thd74-panel/`, so settings survive a restart 
 Put a raw FAT32 card image at `~/.local/state/thd74-panel/card.img` (or `--card`) to insert a microSD card;
 without one the radio reports a mount error at boot. `emu/panel/install-wsl.sh` installs it as a systemd user
 service; `emu/panel/windows/install.ps1` adds Desktop shortcuts that start it in WSL and open it in an Edge
-app window. Artwork goes in `emu/panel/art/` (see `art/theme.css`). No sound yet.
+app window. Press **Sound** to hear the radio's speaker and **Mic** to transmit your voice while PTT is held;
+the artwork is `emu/panel/art/` and can be replaced with your own. Details, the skin format and the test
+(`emu/panel/panel_test.py`) are in [PANEL.md](PANEL.md).
 
 ## Windows
 
