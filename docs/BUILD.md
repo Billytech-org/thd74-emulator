@@ -61,6 +61,19 @@ with a message.
 instances on the same machine, give this one its own gdb port (`--gdb PORT`) rather than QEMU's default
 `-s` (1234).
 
+### 7. Front panel (browser)
+
+    emu/panel/panel.py                  # then open http://127.0.0.1:6074/
+
+A small local web server (Python standard library only, bound to 127.0.0.1) that starts and stops QEMU with
+a flash image, shows the LCD live, and has the radio's keys as buttons and keyboard shortcuts (PTT and power
+are press-and-hold). Images are `emu/build/flash.<name>.bin` or `--image NAME=PATH`; each runs on its own
+working copy under `~/.local/state/thd74-panel/`, so settings survive a restart ("Fresh copy" discards them).
+Put a raw FAT32 card image at `~/.local/state/thd74-panel/card.img` (or `--card`) to insert a microSD card;
+without one the radio reports a mount error at boot. `emu/panel/install-wsl.sh` installs it as a systemd user
+service; `emu/panel/windows/install.ps1` adds Desktop shortcuts that start it in WSL and open it in an Edge
+app window. Artwork goes in `emu/panel/art/` (see `art/theme.css`). No sound yet.
+
 ## Windows
 
 TODO (milestone E6): a Windows build and installer. Planned from the start; not documented yet.

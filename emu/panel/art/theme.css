@@ -1,0 +1,13 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Artwork hook. This file loads after static/panel.css, so anything here wins.
+ * Put your own front-panel art in this folder (for example art/panel.png) and restyle the panel:
+ *
+ *   :root { --lcd-scale: 2; --teal: #2dd4bf; }
+ *   #radio { background: url(/art/panel.png) no-repeat; width: 620px; height: 900px; position: relative; }
+ *   [data-key="MENU"] { position: absolute; left: 120px; top: 520px; opacity: 0; }   transparent hot spots
+ *
+ * Every key is a <button data-key="NAME">: MENU AB F MODE MONI UP DOWN LEFT RIGHT ENT 0-9 STAR HASH PTT POWER;
+ * a pressed key has the class "held". The LCD is <canvas id="lcd"> (240x180) inside .lcd-frame.
+ * No manufacturer logos or product photos in a published skin.
+ */

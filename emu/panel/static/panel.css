@@ -1,0 +1,80 @@
+/* SPDX-License-Identifier: MIT */
+/* Plain dark panel. Override any of these in emu/panel/art/theme.css. */
+:root {
+  --ink: #0a0c0f;
+  --body: #12161c;
+  --edge: #1f262f;
+  --key: #1a2028;
+  --key-hi: #232b35;
+  --text: #d7dee7;
+  --dim: #7d8a99;
+  --teal: #2dd4bf;
+  --red: #f87171;
+  --lcd-scale: 2;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--ink); color: var(--text); }
+body { min-height: 100vh; display: flex; flex-direction: column; align-items: center; }
+button { font: inherit; color: inherit; }
+
+.bar { width: 100%; display: flex; gap: 10px; align-items: center; padding: 8px 14px;
+       border-bottom: 1px solid var(--edge); }
+.bar .title { font-weight: 600; letter-spacing: .02em; margin-right: auto; }
+.bar select, .tool { background: var(--key); border: 1px solid var(--edge); border-radius: 6px;
+                     padding: 5px 10px; color: var(--text); cursor: pointer; }
+.tool:hover { border-color: var(--teal); }
+.status { min-width: 12em; text-align: right; color: var(--dim); font-size: 13px; }
+.status.ready { color: var(--teal); }
+.status.tx { color: var(--red); }
+
+.radio { display: flex; gap: 14px; padding: 12px 18px; align-items: flex-start; }
+.face { background: var(--body); border: 1px solid var(--edge); border-radius: 18px; padding: 14px;
+        display: flex; flex-direction: column; gap: 12px; align-items: center; }
+.side { display: flex; flex-direction: column; gap: 12px; padding-top: 50px; align-items: center; }
+
+.lcd-frame { position: relative; padding: 8px; background: #000; border-radius: 8px;
+             border: 1px solid var(--edge); }
+#lcd { display: block; width: calc(240px * var(--lcd-scale)); height: calc(180px * var(--lcd-scale));
+       image-rendering: pixelated; background: #000; }
+.overlay { position: absolute; inset: 8px; display: flex; align-items: center; justify-content: center;
+           background: rgba(10, 12, 15, .82); color: var(--teal); font-size: 18px; text-align: center;
+           padding: 20px; }
+.overlay.hidden { display: none; }
+
+.key { background: var(--key); border: 1px solid var(--edge); border-radius: 8px; cursor: pointer;
+       user-select: none; touch-action: none; transition: background .05s; }
+.key:hover { border-color: #33404d; }
+.key.held { background: var(--teal); color: var(--ink); border-color: var(--teal); }
+
+.nav { display: flex; gap: 18px; align-items: center; }
+.col { display: flex; flex-direction: column; gap: 10px; }
+.fn { width: 74px; height: 38px; font-size: 13px; font-weight: 600; }
+.ring { position: relative; width: 132px; height: 132px; border-radius: 50%; background: var(--key);
+        border: 1px solid var(--edge); }
+.ring .arrow { position: absolute; width: 46px; height: 40px; border: none; background: transparent;
+               font-size: 15px; color: var(--dim); }
+.ring .arrow.held { color: var(--ink); background: var(--teal); }
+.ring .up { top: 2px; left: 43px; }  .ring .dn { bottom: 2px; left: 43px; }
+.ring .left { left: 2px; top: 46px; } .ring .right { right: 2px; top: 46px; }
+.ring .arrow:hover { color: var(--teal); }
+.ring .ent { position: absolute; left: 36px; top: 36px; width: 58px; height: 58px; border-radius: 50%;
+             font-weight: 600; font-size: 14px; background: var(--key-hi); }
+
+.pad { display: grid; grid-template-columns: repeat(3, 92px); gap: 8px; }
+.num { height: 40px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+       line-height: 1.05; }
+.num b { font-size: 18px; }
+.num i { font-style: normal; font-size: 10px; color: var(--dim); letter-spacing: .05em; }
+.num.held i { color: var(--ink); }
+
+.side-key { width: 64px; font-size: 13px; font-weight: 600; }
+.ptt { height: 110px; border-radius: 12px; }
+.side-key:not(.ptt) { height: 40px; }
+.power { font-size: 18px; }
+.ptt.held { background: var(--red); border-color: var(--red); }
+.vol { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 11px; color: var(--dim); }
+.vol input { writing-mode: vertical-lr; direction: rtl; height: 110px; accent-color: var(--teal); }
+
+.help { color: var(--dim); font-size: 12px; padding: 0 18px 12px; max-width: 760px; text-align: center;
+        line-height: 1.5; }

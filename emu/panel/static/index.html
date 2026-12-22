@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TH-D74 emulator</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/panel.css">
+<!-- Artwork hook: emu/panel/art/theme.css (and art/panel.js) load after the built-in styles. -->
+<link rel="stylesheet" href="/art/theme.css">
+</head>
+<body>
+<header class="bar">
+  <span class="title">TH-D74 emulator</span>
+  <select id="image" title="Flash image"></select>
+  <button id="run" class="tool">Start</button>
+  <button id="reset" class="tool" title="Discard this image's saved settings and start again from the original image">Fresh copy</button>
+  <span id="status" class="status">off</span>
+</header>
+
+<main id="radio" class="radio" data-art="panel">
+  <section class="side" aria-label="Side keys">
+    <button class="key side-key ptt" data-key="PTT" data-hold title="PTT (hold) - Space">PTT</button>
+    <button class="key side-key" data-key="MONI" title="MONI - O">MONI</button>
+    <button class="key side-key power" data-key="POWER" data-hold title="Power (hold about 2 s) - P">&#x23FB;</button>
+    <label class="vol" title="Volume knob (ADC CH3)">VOL<input id="vol" type="range" min="0" max="200" value="128" orient="vertical"></label>
+  </section>
+
+  <section class="face">
+    <div class="lcd-frame">
+      <canvas id="lcd" width="240" height="180" aria-label="LCD"></canvas>
+      <div id="overlay" class="overlay"><span id="overlay-text">off</span></div>
+    </div>
+
+    <div class="nav">
+      <div class="col">
+        <button class="key fn" data-key="AB" title="A/B - B">A/B</button>
+        <button class="key fn" data-key="MENU" title="MENU - M or Esc">MENU</button>
+      </div>
+      <div class="ring" aria-label="Cursor keys">
+        <button class="key arrow up" data-key="UP" title="Up arrow">&#x25B2;</button>
+        <button class="key arrow left" data-key="LEFT" title="Left arrow">&#x25C0;</button>
+        <button class="key ent" data-key="ENT" title="ENT - Enter">ENT</button>
+        <button class="key arrow right" data-key="RIGHT" title="Right arrow">&#x25B6;</button>
+        <button class="key arrow dn" data-key="DOWN" title="Down arrow">&#x25BC;</button>
+      </div>
+      <div class="col">
+        <button class="key fn" data-key="F" title="F - F">F</button>
+        <button class="key fn" data-key="MODE" title="MODE - D">MODE</button>
+      </div>
+    </div>
+
+    <div class="pad">
+      <button class="key num" data-key="1"><b>1</b><i>VFO</i></button>
+      <button class="key num" data-key="2"><b>2</b><i>MR</i></button>
+      <button class="key num" data-key="3"><b>3</b><i>CALL</i></button>
+      <button class="key num" data-key="4"><b>4</b><i>MSG</i></button>
+      <button class="key num" data-key="5"><b>5</b><i>LIST</i></button>
+      <button class="key num" data-key="6"><b>6</b><i>BCN</i></button>
+      <button class="key num" data-key="7"><b>7</b><i>REV</i></button>
+      <button class="key num" data-key="8"><b>8</b><i>TONE</i></button>
+      <button class="key num" data-key="9"><b>9</b><i>PF1</i></button>
+      <button class="key num" data-key="STAR"><b>&#x2217;</b><i>MHz</i></button>
+      <button class="key num" data-key="0"><b>0</b><i>MARK</i></button>
+      <button class="key num" data-key="HASH"><b>#</b><i>PF2</i></button>
+    </div>
+  </section>
+</main>
+
+<footer class="help">
+  Keys: 0-9 * # &middot; arrows &middot; Enter = ENT &middot; M / Esc = MENU &middot; B = A/B &middot; F &middot;
+  D = MODE &middot; O = MONI &middot; Space = PTT (hold) &middot; P = power (hold). Hold any key for a long press.
+  No sound yet. Not affiliated with JVCKENWOOD.
+</footer>
+<script src="/static/panel.js"></script>
+<script src="/art/panel.js"></script>
+</body>
+</html>

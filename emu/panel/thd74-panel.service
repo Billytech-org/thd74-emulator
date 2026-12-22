@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT
+# systemd user unit for the front panel. Installed by emu/panel/install-wsl.sh
+# (expects the repository at ~/thd74-emulator; the installer rewrites the path).
+[Unit]
+Description=TH-D74 emulator front panel (http://127.0.0.1:6074/)
+
+[Service]
+WorkingDirectory=@ROOT@
+ExecStart=/usr/bin/python3 @ROOT@/emu/panel/panel.py --port 6074
+Restart=on-failure
+TimeoutStopSec=15
+KillMode=mixed
+
+[Install]
+WantedBy=default.target
