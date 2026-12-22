@@ -24,6 +24,26 @@
  * one: the firmware's 5 ms ADC timer on CMP2 sat 236 ticks behind the 10 ms
  * tick on CMP0, was pushed to the counter's next period, 100 ms late, and the
  * firmware's timer chain never recovered.)
+ *
+ * A compare written just behind the count still fires ("late re-arm"). The
+ * firmware chains its 1 ms tick on CMP5 (and its 10 ms tick on CMP0) as
+ * CMPn = previous match + interval, written from the match interrupt. On the
+ * chip that interrupt runs microseconds after the match; under QEMU the
+ * virtual clock is host time and the handler can run more than 1 ms late
+ * (host load, the DSP simulator, monitor commands), so the new value is
+ * already behind the count and, compared for equality, would match only
+ * after the next 100 ms wrap: each such miss cost the firmware ~99 ms of its
+ * millisecond clock. Idle, 10-60 % of the CMP5 ticks were lost, the clock ran
+ * ~1.7x slow, and with the USB COM port on, task 10's 20 s CDC read timeout
+ * outlasted the 30 s task watchdog (fatal 12, task 10: SWRST after 35-170 s).
+ * So a value the count passed after that channel's previous match (less than
+ * half a period ago) is delivered as a late match, CMP_LATE_GAP_NS after the
+ * write: a chain that fell behind catches up one tick per gap instead of in a
+ * burst of back-to-back interrupts (delivered at once, bursts of up to 50
+ * ticks overflowed an RTOS message queue, E-33 posting to task 5, in 3 of 4
+ * Frank Mode runs).
+ * Rewriting the value that just matched (CMP1, once per period) is not late
+ * and waits for the wrap, as on the chip.
  */
 #include "qemu/osdep.h"
 #include "hw/core/irq.h"
@@ -50,6 +70,9 @@ struct Timer64State {
     QEMUTimer *cmp_timer;
     uint32_t cmp[8];
     uint64_t cmp_seen;          /* TIM12 count up to which matches are delivered */
+    uint64_t cmp_ref[8];        /* count at channel n's last match, UINT64_MAX none */
+    QEMUTimer *late_timer;      /* delivers late re-arms (cmp_late) */
+    uint8_t late_pend;          /* channels with a late match waiting for late_timer */
     uint32_t index;
     uint64_t hz;
     Half h[2];
@@ -127,6 +150,7 @@ static void start(Timer64State *s, int n, uint64_t from)
     schedule(s, n);
     if (n == 0 && s->cmp_timer) {
         s->cmp_seen = from;     /* (re)started: no matches behind the new count */
+        memset(s->cmp_ref, 0xff, sizeof(s->cmp_ref));
         cmp_schedule(s);
     }
 }
@@ -155,8 +179,62 @@ static void cmp_catch_up(Timer64State *s)
         }
         if (seen < c ? (v > seen && v <= c) : (v > seen || v <= c)) {
             thd74_debug("timer", "t64p%u CMP%d match (0x%x)", s->index, i, s->cmp[i]);
+            s->cmp_ref[i] = v;
             qemu_irq_pulse(s->cmp_out[i]);
         }
+    }
+}
+
+/*
+ * CMPn was just written with v at count c (matches up to c delivered): is v a
+ * match the count passed after the channel's previous match, within half a
+ * period (see the header: a re-arm that QEMU made late)?
+ */
+static bool cmp_is_late(Timer64State *s, int i)
+{
+    uint64_t v = s->cmp[i], ref = s->cmp_ref[i], c = s->cmp_seen, l = last(s, 0);
+
+    if (!cmp_active(s) || !v || v > l || ref > l || v == ref || l == UINT64_MAX) {
+        return false;
+    }
+    uint64_t p = l + 1;
+    uint64_t to_v = (v + p - ref) % p, to_c = (c + p - ref) % p;
+    return to_v <= to_c && to_c < p / 2;
+}
+
+/*
+ * Late matches are delivered CMP_LATE_GAP_NS after the write, not at once: a
+ * chain that fell k intervals behind then catches up one match per gap (plus
+ * the handler's own time) instead of k back-to-back interrupts, so the tasks
+ * those ticks wake still get to run between them.
+ */
+#define CMP_LATE_GAP_NS 250000
+
+static void cmp_late_fire(void *opaque)
+{
+    Timer64State *s = opaque;
+    uint8_t pend = s->late_pend;
+
+    s->late_pend = 0;
+    cmp_catch_up(s);
+    for (int i = 0; i < 8; i++) {
+        if ((pend & (1u << i)) && cmp_is_late(s, i)) {
+            thd74_debug("timer", "t64p%u CMP%d late match (0x%x, TIM12 0x%x)", s->index, i,
+                        s->cmp[i], (uint32_t)s->cmp_seen);
+            s->cmp_ref[i] = s->cmp[i];
+            qemu_irq_pulse(s->cmp_out[i]);
+        }
+    }
+}
+
+static void cmp_late(Timer64State *s, int i)
+{
+    if (!cmp_is_late(s, i)) {
+        return;
+    }
+    s->late_pend |= 1u << i;
+    if (!timer_pending(s->late_timer)) {
+        timer_mod(s->late_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + CMP_LATE_GAP_NS);
     }
 }
 
@@ -337,6 +415,7 @@ static void timer_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
     case 0x60 ... 0x7C:
         cmp_catch_up(s);            /* matches due under the old value still fire */
         s->cmp[(off - 0x60) >> 2] = val;
+        cmp_late(s, (off - 0x60) >> 2);
         thd74_debug("timer", "t64p%u CMP%d = 0x%x (active %d, TIM12 0x%x)", s->index,
                     (int)((off - 0x60) >> 2), (uint32_t)val, cmp_active(s), (uint32_t)counter(s, 0));
         cmp_schedule(s);
@@ -366,7 +445,10 @@ static void t64_reset(DeviceState *dev)
         s->prd[n] = s->rel[n] = 0;
     }
     timer_del(s->cmp_timer);
+    timer_del(s->late_timer);
+    s->late_pend = 0;
     memset(s->cmp, 0, sizeof(s->cmp));
+    memset(s->cmp_ref, 0xff, sizeof(s->cmp_ref));
     s->cmp_seen = 0;
     s->emumgt = s->gpint = s->gpdat = s->tcr = s->tgcr = s->wdtcr = s->intctl = 0;
 }
@@ -382,6 +464,7 @@ static void t64_realize(DeviceState *dev, Error **errp)
     s->h[0].t = timer_new_ns(QEMU_CLOCK_VIRTUAL, expire12, s);
     s->h[1].t = timer_new_ns(QEMU_CLOCK_VIRTUAL, expire34, s);
     s->cmp_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, cmp_fire, s);
+    s->late_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, cmp_late_fire, s);
 }
 
 static void t64_instance_init(Object *obj)
