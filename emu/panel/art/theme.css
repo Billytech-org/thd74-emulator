@@ -4,7 +4,7 @@
  * here. Examples:
  *
  *   :root { --teal: #2dd4bf; --orange: #f97316; --label: #fff; --sub: #f97316; --press: #2dd4bf; }
- *   .key b { font-family: "Rajdhani", sans-serif; }        fonts must be served from this folder (no CDN)
+ *   .key .k-label { font-family: "Rajdhani", sans-serif; }        fonts must be served from this folder (no CDN)
  *   .key:hover { box-shadow: none; }                         no hover ring on your art
  *
  * The layout (art image, LCD rectangle, key hit areas, labels) is layout.json; see README.md in this folder.

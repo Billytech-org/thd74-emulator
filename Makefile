@@ -82,7 +82,7 @@ panel: qemu
 win64:
 	QEMU_CROSS=x86_64-w64-mingw32- qemu-machine/setup.sh
 
-VERSION ?= 0.1.1
+VERSION ?= 0.1.2
 export VERSION
 win64-installer:
 	sh docker/win64-installer.sh emu/build/win64

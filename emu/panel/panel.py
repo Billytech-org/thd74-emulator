@@ -1103,6 +1103,10 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("bad path")
                     r.set_audio_in(body["audio_in"])
                     return self._json({"ok": True, "t": time.time()})   # when the DSP got it
+                if body.get("key_held"):                           # the keypad controller's held matrix code
+                    out = r.hmp("qom-get /machine/ic730 down")
+                    m = re.search(r"^\s*(\d+)\s*$", out or "", re.M)
+                    return self._json({"ok": True, "code": int(m[1]) if m else None, "out": out})
                 if "hmp_xp" in body:                               # read-only memory peek
                     if not re.fullmatch(r"/\d*[xdu][bhwg] 0x[0-9a-fA-F]+", body["hmp_xp"]):
                         raise ValueError("bad xp")

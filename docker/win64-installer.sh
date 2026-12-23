@@ -10,13 +10,13 @@
 #   LICENSE, NOTICE, LICENSES/, README.md, docs/INSTALL_WINDOWS.md, SOURCE.txt (the corresponding-source
 #   offer) and THIRD_PARTY/ (the licence of every bundled binary: QEMU, each DLL, CPython)
 # then runs makensis on installer/windows/thd74-emulator.nsi. Nothing from Kenwood is staged.
-# Environment: VERSION (default 0.1.1), COMMIT (default git HEAD), QEMU_SRC, QEMU_EXE, MINGW_BIN (DLL folder of the MinGW-w64 sysroot),
+# Environment: VERSION (default 0.1.2), COMMIT (default git HEAD), QEMU_SRC, QEMU_EXE, MINGW_BIN (DLL folder of the MinGW-w64 sysroot),
 # MINGW_LICENSES (its share/licenses), RPMS (a folder of the mingw64-* RPMs, when the sysroot is not
 # installed with rpm), PY_EMBED (a local copy of the zip), MAKENSIS, CC_WIN (x86_64-w64-mingw32-gcc).
 set -eu
 OUT=${1:?usage: win64-installer.sh OUTDIR}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-VERSION=${VERSION:-0.1.1}
+VERSION=${VERSION:-0.1.2}
 QEMU_SRC=${QEMU_SRC:-$ROOT/qemu-machine/qemu-src}
 QEMU_EXE=${QEMU_EXE:-$QEMU_SRC/build-x86_64-w64-mingw32/qemu-system-arm.exe}
 MINGW_BIN=${MINGW_BIN:-/usr/x86_64-w64-mingw32/sys-root/mingw/bin}

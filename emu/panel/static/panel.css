@@ -13,6 +13,8 @@
   --red: #f87171;
   --label: #e6ebf1;
   --sub: #f97316;
+  --small: #d08a5c;
+  --letters: #c98a60;
   --press: #2dd4bf;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
@@ -61,8 +63,16 @@ button { font: inherit; color: inherit; }
 .key { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center;
        gap: 0; padding: 0; background: transparent; border: 0; border-radius: 10px; cursor: pointer;
        color: var(--label); line-height: 1.05; touch-action: none; transition: box-shadow .06s, background .06s; }
-.key b { font-weight: 700; letter-spacing: .02em; }
-.key i { font-style: normal; font-weight: 600; color: var(--sub); letter-spacing: .08em; }
+.key .k-label { font-weight: 700; letter-spacing: .02em; }
+.key .k-small { font-weight: 600; color: var(--small); letter-spacing: .06em; margin-bottom: .15em; }
+.key .k-sub { font-weight: 700; color: var(--sub); letter-spacing: .06em; }
+.key .k-letters { font-weight: 600; color: var(--letters); letter-spacing: .08em; }
+/* keypad key: digit + letters at left, second function above the main function at right */
+.key.pad { flex-direction: row; justify-content: space-between; padding: 0 calc(14 / 600 * var(--skin-w)); }
+.key.pad .pad-d, .key.pad .pad-f { display: flex; flex-direction: column; justify-content: center; }
+.key.pad .pad-d { align-items: flex-start; }
+.key.pad .pad-f { align-items: flex-end; }
+.key.pad .k-label { line-height: 1; }
 .key:hover { box-shadow: inset 0 0 0 1px rgba(45, 212, 191, .45); }
 .key:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 .key.held { background: color-mix(in srgb, var(--press) 22%, transparent);
@@ -70,9 +80,11 @@ button { font: inherit; color: inherit; }
 .key.shape-round { border-radius: 50%; }
 .key.shape-arrow { color: #aeb7c2; }
 .key.shape-side { border-radius: 10px; }
-.key.shape-side b { writing-mode: vertical-rl; letter-spacing: .12em; }
+.key.shape-side .k-label { writing-mode: vertical-rl; letter-spacing: .12em; }
 .key[data-key="PTT"].held { --press: var(--red); }
-.key[data-key="POWER"] b { writing-mode: horizontal-tb; }
+.key[data-key="POWER"] .k-label { writing-mode: horizontal-tb; }
+.led { position: absolute; border-radius: 50%; pointer-events: none; transition: background .08s, box-shadow .08s; }
+.led.tx { background: #ff3b3b; box-shadow: 0 0 6px 2px rgba(255, 59, 59, .7); }
 
 .knob { position: absolute; cursor: ns-resize; border-radius: 12px; touch-action: none; display: flex;
         align-items: center; justify-content: flex-end; }

@@ -9,6 +9,9 @@ Starts its own panel.py (--test-hooks) and QEMU in a temporary run directory, dr
 (Playwright) and checks:
   * the art and layout load, every key and the volume knob are on the page;
   * MENU (click) and Esc (keyboard) change the LCD; PTT held puts the radio in TX;
+  * the layout follows the TH-D74's front (knob, side keys, MODE / MENU | cursor ring | A/B / F, keypad
+    order and labels), and a press in the middle of every key's hit area holds that key's matrix code in the
+    keypad controller (qom-get /machine/ic730 down);
   * sound: after a click on Sound, a test tone fed to band A's FM detector (DSP audio-in) with the squelch
     opened (ADC CH6) is recorded from the page's WebAudio graph (a tap after the volume/mute gain) and
     correlated with the tone (pass: r > 0.9); the end-to-end latency (tone into the DSP -> sample in the
@@ -36,6 +39,56 @@ import wave
 from pathlib import Path
 
 import numpy as np
+
+# Every panel key: (the keypad controller's matrix code, the firmware's key number), as identified on the running
+# V1.11 firmware (qemu-machine/src/thd74_ic730.c; firmware table 0xC004AF1C). Written out here on purpose, apart
+# from panel.py's KEYS, so a wrong mapping there or a hit area on the wrong key shows.
+EXPECT = {"MODE": (0x33, 0), "MENU": (0x32, 1), "AB": (0x31, 2), "F": (0x30, 3), "MONI": (0x04, 4),
+          "UP": (0x43, 5), "DOWN": (0x42, 6), "LEFT": (0x41, 7), "RIGHT": (0x40, 8), "ENT": (0x14, 9),
+          "1": (0x03, 0x0B), "2": (0x13, 0x0C), "3": (0x23, 0x0D), "4": (0x02, 0x0E), "5": (0x12, 0x0F),
+          "6": (0x22, 0x10), "7": (0x01, 0x11), "8": (0x11, 0x12), "9": (0x21, 0x13), "0": (0x10, 0x0A),
+          "STAR": (0x00, 0x14), "HASH": (0x20, 0x15)}
+HELD = 0xC235D260                                  # the firmware's held-keys table, one byte per key number
+# The TH-D74's keypad, as printed on the radio: key, letters, second function (F), main function
+PAD = [("1", "@", "MrV", "VFO"), ("2", "ABC", "M.IN", "MR"), ("3", "DEF", "C.IN", "CALL"),
+       ("4", "GHI", "NEW", "MSG"), ("5", "JKL", "APRS", "LIST"), ("6", "MNO", "OBJ", "BCN"),
+       ("7", "PQRS", "SHIFT", "REV"), ("8", "TUV", "T.SEL", "TONE"), ("9", "WXYZ", "ATT", "PF1"),
+       ("STAR", None, "FINE", "MHz"), ("0", None, "POS", "MARK"), ("HASH", None, "STEP", "PF2")]
+
+
+def layout_problems(L):
+    """Where the layout differs from the TH-D74's front (art coordinates; y grows downwards)."""
+    k = {e["key"]: e for e in L["keys"]}
+    cx = lambda n: k[n]["x"] + k[n]["w"] / 2
+    cy = lambda n: k[n]["y"] + k[n]["h"] / 2
+    lcd, knob = L["lcd"], L["knob"]
+    bad = []
+    def need(ok, what):
+        if not ok:
+            bad.append(what)
+    need(knob["x"] + knob["w"] / 2 > L["width"] / 2 and knob["y"] + knob["h"] / 2 < lcd["y"], "knob on top, right")
+    need(cx("PTT") < lcd["x"] and cx("MONI") < lcd["x"] and cy("MONI") > cy("PTT"), "PTT, then MONI, on the left side")
+    need(cx("POWER") > lcd["x"] + lcd["w"], "power key on the right side")
+    need(max(k[n]["y"] for n in ("MODE", "AB", "UP")) > lcd["y"] + lcd["h"], "control block under the LCD")
+    need(cx("MODE") < cx("LEFT") < cx("ENT") < cx("RIGHT") < cx("AB"), "MODE | ring | A/B, left to right")
+    need(abs(cx("MODE") - cx("MENU")) < 2 and abs(cx("AB") - cx("F")) < 2, "MODE over MENU, A/B over F")
+    need(cy("MODE") < cy("MENU") and cy("AB") < cy("F") and abs(cy("MODE") - cy("AB")) < 2
+         and abs(cy("MENU") - cy("F")) < 2, "top row MODE, A/B; bottom row MENU, F")
+    need(cy("UP") < cy("ENT") < cy("DOWN") and abs(cx("UP") - cx("ENT")) < 2 and abs(cy("LEFT") - cy("ENT")) < 2,
+         "ENT in the middle of the cursor ring")
+    rows = [[p[0] for p in PAD[i:i + 3]] for i in range(0, 12, 3)]
+    for r in rows:
+        need(cx(r[0]) < cx(r[1]) < cx(r[2]) and len({round(cy(n)) for n in r}) == 1, f"keypad row {r}")
+    need(all(cy(rows[i][0]) < cy(rows[i + 1][0]) for i in range(3)), "keypad rows 123 / 456 / 789 / *0#")
+    need(min(k[n]["y"] for n in EXPECT if n[0].isdigit()) > max(k[n]["y"] + k[n]["h"] for n in ("MENU", "F", "DOWN")),
+         "keypad under the control block")
+    for n, letters, small, sub in PAD:
+        need(k[n].get("sub") == sub and k[n].get("small") == small and k[n].get("letters") == letters,
+             f"key {n} labels {letters}/{small}/{sub}")
+    for n, small in (("MODE", "DIGITAL"), ("MENU", "LOW"), ("AB", "DUAL")):
+        need(k[n].get("small") == small, f"{n} second function {small}")
+    return bad
+
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -370,6 +423,35 @@ def main():
                   f"windows), {len(act) / FS:.1f} s active, "
                   f"{st['audio']['mic_samples']} mic samples taken" if ok else "transmit modulation silent")
             page.locator("#mic").click()
+
+            # the layout follows the radio's front, and every key's hit area reaches the right matrix code
+            L = page.evaluate("() => window.thd74.layout")
+            bad = layout_problems(L)
+            check("layout follows the TH-D74 front", not bad, "; ".join(bad) or
+                  "knob top right, PTT/MONI left, MODE/MENU | ring + ENT | A/B / F, keypad 123..*0# with "
+                  "its labels")
+            wrong, firm = [], 0
+            for name, (code, num) in EXPECT.items():
+                b = page.locator(f'[data-key="{name}"]').bounding_box()
+                x, y = b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
+                hit = page.evaluate("([x, y]) => document.elementFromPoint(x, y)?.closest('[data-key]')?.dataset.key",
+                                    [x, y])
+                page.mouse.move(x, y)
+                page.mouse.down()
+                page.wait_for_timeout(400)
+                got = P.test(key_held=True).get("code")
+                xp = P.test(hmp_xp=f"/24xb {HELD:#x}").get("out", "")
+                held = [int(v, 16) for ln in xp.splitlines() for v in ln.split(":", 1)[-1].split()]
+                page.mouse.up()
+                page.wait_for_timeout(500)
+                if held[num:num + 1] == [1]:
+                    firm += 1
+                if hit != name or got != code:
+                    wrong.append(f"{name}: hit {hit}, code {got if got is None else hex(got)} (want {code:#04x})")
+            check(f"every key's hit area presses its matrix code ({len(EXPECT)} keys)", not wrong,
+                  "; ".join(wrong) or f"all right; the firmware's held-key table showed {firm} of {len(EXPECT)}")
+            if shots:
+                page.screenshot(path=str(shots / "panel_keys.png"))
 
             foreign = [u for u in urls if not u.startswith(base) and not u.startswith("data:")]
             check("no request leaves 127.0.0.1", not foreign, f"{len(urls)} requests" +

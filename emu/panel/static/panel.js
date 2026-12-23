@@ -36,6 +36,8 @@
     if (colors.label) skin.style.setProperty("--label", colors.label);
     if (colors.sub) skin.style.setProperty("--sub", colors.sub);
     if (colors.press) skin.style.setProperty("--press", colors.press);
+    if (colors.small) skin.style.setProperty("--small", colors.small);
+    if (colors.letters) skin.style.setProperty("--letters", colors.letters);
     const art = document.createElement("img");
     art.className = "art"; art.alt = ""; art.draggable = false;
     art.src = `/art/${L.art}`;
@@ -58,16 +60,38 @@
       if (t.spacing) el.style.letterSpacing = `${t.spacing}em`;
       skin.append(el);
     }
+    // A key shows its label; a keypad key (one with "sub") the digit large at left with its letters beneath and,
+    // at right, the second function (small, reached with F) above the main function. Other keys: the second
+    // function small above the label.
+    const span = (cls, text, px) => {
+      const e = document.createElement("span");
+      e.className = cls; e.textContent = text; e.style.fontSize = em(px);
+      return e;
+    };
     for (const k of L.keys) {
       const b = place(document.createElement("button"), k);
-      b.className = `key shape-${k.shape || "rect"}`;
+      b.className = `key shape-${k.shape || "rect"}` + (k.sub ? " pad" : "");
       b.dataset.key = k.key;
-      b.title = k.title || k.key;
-      const fs = k.size || (k.shape === "side" ? 13 : k.sub ? 19 : 15);
-      b.innerHTML = `<b style="font-size:${em(fs)}"></b>` + (k.sub ? `<i style="font-size:${em(10.5)}"></i>` : "");
-      b.querySelector("b").textContent = k.label ?? k.key;
-      if (k.sub) b.querySelector("i").textContent = k.sub;
+      b.title = k.title || [k.key, k.sub, k.small && `F: ${k.small}`].filter(Boolean).join(" \u00b7 ");
+      const main = k.label ?? k.key;
+      if (k.sub) {
+        const d = document.createElement("span"), fn = document.createElement("span");
+        d.className = "pad-d"; fn.className = "pad-f";
+        d.append(span("k-label", main, k.size || 25));
+        if (k.letters) d.append(span("k-letters", k.letters, 9.5));
+        if (k.small) fn.append(span("k-small", k.small, 9.5));
+        fn.append(span("k-sub", k.sub, 12.5));
+        b.append(d, fn);
+      } else {
+        if (k.small) b.append(span("k-small", k.small, 9.5));
+        b.append(span("k-label", main, k.size || (k.shape === "side" ? 13 : 15)));
+      }
       skin.append(b);
+    }
+    if (L.led) {
+      const led = place(document.createElement("div"), L.led);
+      led.className = "led"; led.id = "led";
+      skin.append(led);
     }
     if (L.knob) {
       const kn = place(document.createElement("div"), L.knob);
@@ -159,6 +183,8 @@
       status.title = sp < 0.95 ? "The DSP simulator runs slower than real time on this computer, so sound has gaps" : "";
     }
     status.className = "status " + (s.phase === "ready" ? (s.ptt ? "tx" : "ready") : "");
+    const led = $("led");
+    if (led) led.classList.toggle("tx", s.phase === "ready" && !!s.ptt);
     overlay.classList.toggle("hidden", s.phase === "ready");
     if (text) overlayText.innerText = text;
     document.body.dataset.phase = s.phase;

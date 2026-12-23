@@ -10,10 +10,28 @@ key, PTT, the power key, the volume knob, the speaker and the microphone. Build 
 
 ## Keys
 
+The panel is laid out like the radio's front: antenna top left and the knob top right; the LCD with MIC
+under its lower right corner; under it MODE (top) and MENU (bottom) left of the 4-way cursor ring with ENT in
+its centre, A/B (top) and F (bottom) right of it; the 3 x 4 keypad; the speaker grille at the bottom. PTT and
+MONI are on the left side, the power key on the right side. Every key carries its labels as on the radio:
+a keypad key the digit and its letters at left, the second function (small, reached with **F** then the key,
+as on the radio) above the main function at right; MODE, MENU and A/B their second functions DIGITAL, LOW
+and DUAL; F the key-lock symbol (hold F). The corner letters A-D are drawn where the radio has them.
+
 Click (or touch) a key; hold it for a long press. Keyboard: `0`-`9` `*` `#`, arrows, `Enter` = ENT,
-`M`/`Esc` = MENU, `B` = A/B, `F`, `D` = MODE, `O` = MONI, `Space` = PTT (hold), `P` = power (hold),
+`D` = MODE, `M`/`Esc` = MENU, `B` = A/B, `F`, `O` = MONI, `Space` = PTT (hold), `P` = power (hold),
 `+`/`-` = volume knob. The volume knob on top also turns with the mouse wheel or by dragging up and down; it
-is the radio's own volume control (ADC CH3, 0-200), so the DSP applies it.
+is the radio's own volume control (ADC CH3, 0-200), so the DSP applies it. The LED at the top left lights
+while the radio transmits.
+
+| Key | Matrix code | Key | Matrix code | Key | Matrix code |
+|---|---|---|---|---|---|
+| MODE | 0x33 | MENU | 0x32 | A/B | 0x31 |
+| F | 0x30 | MONI | 0x04 | ENT | 0x14 |
+| up / down | 0x43 / 0x42 | left / right | 0x41 / 0x40 | 1 / 2 / 3 | 0x03 / 0x13 / 0x23 |
+| 4 / 5 / 6 | 0x02 / 0x12 / 0x22 | 7 / 8 / 9 | 0x01 / 0x11 / 0x21 | * / 0 / # | 0x00 / 0x10 / 0x20 |
+
+(the keypad controller's codes, `qemu-machine/src/thd74_ic730.c`; PTT and power are GPIO inputs).
 
 ## Sound
 
@@ -69,10 +87,11 @@ The page draws the radio from `emu/panel/art/layout.json`:
 |---|---|
 | `art`, `width`, `height` | the image (PNG, SVG, JPG or WebP in the art folder) and its size in pixels |
 | `lcd` | `x`, `y`, `w`, `h`: where the live 240x180 LCD goes (any size; it is scaled) |
-| `keys[]` | `key` (MENU AB F MODE MONI UP DOWN LEFT RIGHT ENT 0-9 STAR HASH PTT POWER), `x`, `y`, `w`, `h` hit area, `shape` (`rect`, `round`, `arrow`, `side`: only the press highlight), `label`, optional `sub` (the orange second function), `size` (font size in art pixels), `title` |
+| `keys[]` | `key` (MENU AB F MODE MONI UP DOWN LEFT RIGHT ENT 0-9 STAR HASH PTT POWER), `x`, `y`, `w`, `h` hit area, `shape` (`rect`, `round`, `arrow`, `side`: only the press highlight), `label`, optional `sub` (main function: the key is drawn as a keypad key, `label` and `letters` at left, `small` over `sub` at right), `small` (second function, small), `letters`, `size` (font size in art pixels), `title` |
 | `knob` | the volume knob's area, `min`, `max`, start `value` |
+| `led` | optional: `x`, `y`, `w`, `h` of the LED, lit while transmitting |
 | `labels[]` | text the page draws on the art: `text`, centre `x`, `y`, `size`, `color`, `weight`, `spacing` (em) |
-| `colors` | `label`, `sub`, `press` (the pressed-key glow) |
+| `colors` | `label`, `sub`, `small`, `letters`, `press` (the pressed-key glow) |
 
 Everything is placed in percent of the art size, so the radio scales with the window and labels stay sharp
 at any size. The built-in art (`panel.svg`) is our own drawing, made by `emu/panel/art/build_art.py`, which
@@ -123,7 +142,9 @@ Delete removes one.
 
 Starts its own `panel.py` and QEMU in a temporary folder and drives the page in headless Chromium (Playwright;
 `--chromium PATH`, default `chromium` on `PATH`). It checks that the art and every key load; that a MENU click
-and the Esc key change the LCD; that PTT held puts the radio in transmit and, without the microphone, leaves
+and the Esc key change the LCD; that the layout follows the radio's front (knob, side keys, MODE / MENU |
+cursor ring + ENT | A/B / F, keypad order and every key's labels) and that a press in the middle of every
+key's hit area holds that key's matrix code in the keypad controller (22 keys); that PTT held puts the radio in transmit and, without the microphone, leaves
 the transmit modulation silent; then, after a click on **Sound**, it opens band A's squelch (ADC CH6 = 0x20),
 plays a gapless test melody (700/1000/1300/1600 Hz) into band A's FM detector and records what reaches the
 page's WebAudio graph (a tap after the mute/volume gain):
@@ -137,6 +158,7 @@ page's WebAudio graph (a tap after the mute/volume gain):
   DSP runs slower than real time some mic blocks are dropped);
 * no request leaves 127.0.0.1, and the page logs no errors.
 
-Results on the build host (DSP at 0.57-0.6x), stock firmware and a FrankenVerter build alike: 13/13 passed;
+Results on the build host (DSP at 0.57-0.6x), stock firmware and a FrankenVerter build alike: 13/13 passed
+(15/15 with the layout and key-matrix checks of 0.1.2, stock, all 22 keys also in the firmware's held-key table);
 sound r = 0.957-0.962 (0.90-0.915 against the raw melody), latency 128-168 ms + 30 ms output, volume 64 =
 -25.6 to -26.6 dB, squelch closed and Mute peak 0, mic median r = 0.986-0.988.
