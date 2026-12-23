@@ -45,14 +45,26 @@ Options (environment variables):
 
 ### 5. A flash image from your own updater
 
-**Not yet in this repository.** The importer that turns your own Kenwood V1.11 updater into
-`emu/build/flash.pristine.bin` is being rewritten for publication. Until then `emu/run_qemu.sh` stops
-with a message.
+    tools/thd74_import.py /path/to/TH-D74_V111_e.exe
+
+Checks the file's sha256 against the stock V1.11 updater, decodes it with our own decoder, assembles the
+32 MiB NOR image and boots it once headless (about 30 s, `qemu-system-arm` from step 3, or `--qemu` /
+`THD74_QEMU`) so the firmware writes its settings store. Output goes to your data folder (`$THD74_DATA`,
+default `~/.local/share/thd74-emulator`): `images/<name>/ready.bin`, `assembled.bin`, `image.json`.
+A FrankenVerter-patched updater is imported the same way after the stock one (see the README's three
+modes). Options: `--name`, `--label`, `--manifest PATCH.json`, `--no-boot` then `--first-boot NAME`,
+`--list`. The importer needs only the Python standard library and also runs on Windows (the first boot
+needs a QEMU build there too).
+
+The host tests use synthetic updaters only:
+
+    python3 tests/test_import.py
 
 ### 6. Run
 
-    emu/run_qemu.sh --fresh             # QEMU window shows the LCD
-    emu/hmp_session.py start /tmp/s --flash emu/build/flash.pristine.bin -- -display none
+    emu/run_qemu.sh --fresh             # QEMU window shows the LCD (working copy emu/build/flash.bin)
+    cp ~/.local/share/thd74-emulator/images/stock/ready.bin /tmp/flash.bin
+    emu/hmp_session.py start /tmp/s --flash /tmp/flash.bin -- -display none
     emu/hmp_session.py keys /tmp/s MENU ENT
     emu/hmp_session.py shot /tmp/s lcd.png
     emu/hmp_session.py stop /tmp/s
@@ -67,7 +79,8 @@ instances on the same machine, give this one its own gdb port (`--gdb PORT`) rat
 
 A small local web server (Python standard library only, bound to 127.0.0.1) that starts and stops QEMU with
 a flash image, shows the LCD live, and has the radio's keys as buttons and keyboard shortcuts (PTT and power
-are press-and-hold). Images are `emu/build/flash.<name>.bin` or `--image NAME=PATH`; each runs on its own
+are press-and-hold). Images are the ones `tools/thd74_import.py` made (with their labels), any
+`emu/build/flash.<name>.bin`, or only `--image NAME=PATH`; each runs on its own
 working copy under `~/.local/state/thd74-panel/`, so settings survive a restart ("Fresh copy" discards them).
 Put a raw FAT32 card image at `~/.local/state/thd74-panel/card.img` (or `--card`) to insert a microSD card;
 without one the radio reports a mount error at boot. `emu/panel/install-wsl.sh` installs it as a systemd user

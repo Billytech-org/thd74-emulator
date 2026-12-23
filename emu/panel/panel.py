@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """TH-D74 emulator front panel: a small local web server that runs the thd74 QEMU machine and shows it.
 
-    emu/panel/panel.py [--port 6074] [--image stock=emu/build/flash.stock.bin] [--image frank=...]
+    emu/panel/panel.py [--port 6074] [--data DIR] [--image NAME=PATH ...]
 
 Open http://127.0.0.1:6074/ in a browser. The page starts and stops QEMU with the chosen flash image, shows the
 LCD live (HMP screendump, 5 frames a second), and has the radio's keys as
@@ -15,9 +15,10 @@ buttons and keyboard shortcuts. PTT and the power key are press-and-hold.
   "Mounting the microSD card is failed" at boot and waits for OK ([A/B]).
 * Only the QEMU process this server started is ever stopped, by its PID. It never uses a gdb port.
 
-Images: --image NAME=PATH, repeatable. Default: every emu/build/flash.<name>.bin, with `stock` and `frank`
-labelled "Stock firmware" and "Frank Mode". Settings for the first boot of an image are not needed: a working
-image already holds a valid settings store (your own updater -> flash image; see docs/BUILD.md).
+Images: every image tools/thd74_import.py has made from your own updater (stock, frank, custom ones), from its
+data folder (--data, default $THD74_DATA or the platform default, see that tool), with the labels it gave them;
+then any emu/build/flash.<name>.bin; or only those given with --image NAME=PATH (repeatable). The importer's
+images have had their first boot already, so their settings store is valid.
 
 Sound: the DSP's speaker channel (audio-out channel 0, behind the radio's own volume and its AFBS/SPMI
 speaker gate: QEMU -global thd74-dsp.audio-out-gate=on) streams through a FIFO to GET /api/audio, s16le mono
@@ -671,6 +672,7 @@ def main():
     ap.add_argument("--qemu", default=os.environ.get("THD74_QEMU",
                                                      str(ROOT / "qemu-machine/qemu-src/build/qemu-system-arm")))
     ap.add_argument("--image", action="append", default=[], metavar="NAME=PATH")
+    ap.add_argument("--data", help="the importer's data folder (default: $THD74_DATA or the platform default)")
     ap.add_argument("--run", default=os.environ.get("THD74_PANEL_RUN",
                                                     os.path.expanduser("~/.local/state/thd74-panel")))
     ap.add_argument("--art", type=Path, default=HERE / "art")
@@ -686,12 +688,18 @@ def main():
         k, v = spec.split("=", 1)
         images[k] = os.path.abspath(v)
     if not images:
+        sys.path.insert(0, str(ROOT / "tools"))
+        import thd74_import
+        for name, label, path in thd74_import.list_images(a.data):
+            images[name] = path
+            LABELS[name] = label
         for p in sorted((ROOT / "emu/build").glob("flash.*.bin")):
-            images[p.name[len("flash."):-len(".bin")]] = str(p)
+            images.setdefault(p.name[len("flash."):-len(".bin")], str(p))
         order = list(LABELS)
         images = dict(sorted(images.items(), key=lambda kv: (order.index(kv[0]) if kv[0] in order else 99, kv[0])))
     if not images:
-        sys.exit("panel.py: no flash image (emu/build/flash.<name>.bin or --image NAME=PATH)")
+        sys.exit("panel.py: no flash image. Import your own updater first: tools/thd74_import.py UPDATER.exe "
+                 "(see README), or give --image NAME=PATH")
     if not os.access(a.qemu, os.X_OK):
         sys.exit(f"panel.py: {a.qemu} not found; build it with qemu-machine/setup.sh")
     radio = Radio(a.qemu, images, a.run, not a.no_sim, a.qemu_args, a.card)

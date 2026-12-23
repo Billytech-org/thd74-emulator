@@ -15,6 +15,7 @@ Each STEP is either "sleep SECONDS" or an HMP command, sent in order, for exampl
 Only the QEMU started here is touched (it is killed by PID if it does not quit).
 """
 import argparse
+import os
 import re
 import shutil
 import subprocess
@@ -27,19 +28,26 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-QEMU = ROOT / "qemu-machine/qemu-src/build/qemu-system-arm"
+QEMU = os.environ.get("THD74_QEMU") or ROOT / "qemu-machine/qemu-src/build/qemu-system-arm"
 
 argv = sys.argv[1:]
 extra = argv[argv.index("--") + 1:] if "--" in argv else []
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("--flash", type=Path, default=ROOT / "emu/build/flash.bin")
-ap.add_argument("--fresh", action="store_true", help="copy flash.pristine.bin over --flash first")
+ap.add_argument("--fresh", action="store_true", help="copy the imported stock image (tools/thd74_import.py; "
+                "$THD74_IMAGE overrides) over --flash first")
 ap.add_argument("--serial", default="null", help="QEMU -serial backend for UART0 (default null)")
 ap.add_argument("steps", nargs="*")
 args = ap.parse_args(argv[:argv.index("--")] if "--" in argv else argv)
 
 if args.fresh:
-    shutil.copy(ROOT / "emu/build/flash.pristine.bin", args.flash)
+    sys.path.insert(0, str(ROOT / "tools"))
+    import thd74_import
+    src = Path(os.environ.get("THD74_IMAGE") or thd74_import.data_dir() / "images/stock/ready.bin")
+    if not src.is_file():
+        sys.exit(f"hmp_run.py: {src} is missing; import your own updater first (tools/thd74_import.py)")
+    args.flash.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(src, args.flash)
 
 p = subprocess.Popen([QEMU, "-M", "thd74", "-drive", f"if=pflash,format=raw,file={args.flash}",
                       "-display", "none", "-serial", args.serial, "-monitor", "stdio", *extra],
