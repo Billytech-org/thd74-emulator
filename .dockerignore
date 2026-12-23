@@ -1,0 +1,6 @@
+# build output and the QEMU checkout never go into the build context
+qemu-machine/qemu-src
+qemu-machine/qemu-*.tar.xz
+emu/build
+**/__pycache__
+.git

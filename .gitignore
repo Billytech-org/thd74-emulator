@@ -3,9 +3,8 @@
 /emu/build/
 __pycache__/
 *.pyc
-# Generated from TI dis6x output; not distributed (see docs/BUILD.md)
-/qemu-machine/src/c674x_dec32.h
-/qemu-machine/src/c674x_mn.h
+/qemu-machine/qemu-*.tar.xz
+# dis6x probe answers (emu/c6x/check_isa.py, from your own TI tools); never distributed
 probe32.json
 # Anything Kenwood: users supply their own, it never enters this repository
 /firmware/

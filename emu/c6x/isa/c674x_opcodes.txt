@@ -1,0 +1,416 @@
+# SPDX-License-Identifier: MIT
+# C674x 32-bit opcode table, written for this project from the opcode maps and the
+# per-instruction "Opcode" diagrams of TI's public "TMS320C674x DSP CPU and Instruction
+# Set Reference Guide" (SPRUFE8B). Only facts (field positions, opfield values, operand
+# kinds) are recorded here; no text of the guide. emu/c6x/gen_isa.py turns this file into
+# qemu-machine/src/c674x_dec32.h and c674x_mn.h.
+#
+# Line format:   SPACE FORMAT OP[/SRC1] MNEMONIC.UNIT OPERANDS [FLAGS]
+#   SPACE    c = conditional instructions (creg/z any but creg 7)
+#            n = the creg=0 z=1 space (C64x+ "unconditional only" instructions)
+#   FORMAT   which opcode bits the OP value is matched against (w = instruction word):
+#            L  w[4:2]=110,   OP = w[11:5]   (.L unit format, 7-bit opfield)
+#            M  w[6:2]=00000, OP = w[11:7]   (.M unit format, 5-bit opfield)
+#            S  w[5:2]=1000,  OP = w[11:6]   (.S unit format, 6-bit opfield)
+#            D  w[6:2]=10000, OP = w[12:7]   (.D unit "1 or 2 sources" format; bit 12 is opcode, not x)
+#            E  w[5:2]=1100,  OP = w[11:6]   (the extended .M / .D / .S formats)
+#   SRC1     the instruction needs these values in the src1 field (src1 is then an opcode
+#            field): a list "0,2,5", a range "0-14", or "even" (a register-pair operand
+#            read from src1 must be even)
+#   OPERANDS in assembly order: R1/R2/RD register in src1/src2/dst, P1/P2/PD register pair,
+#            C1S/C1U src1 as a signed/unsigned 5-bit constant, X = decoded by hand in c674x.c
+#   FLAGS    xs1   with x=1 the cross path is on src1 (the operand order is reversed)
+#            x0    only valid with x=0          x1  only valid with x=1
+#            s1    only valid on side 2 (s=1)
+#
+# A field the guide shows as fixed (src1 of a two-operand instruction, say) is not checked
+# unless a SRC1 list is given, so such words decode as the instruction.
+#
+# Not decoded (not in SPRUFE8B, so they decode as invalid): EFSW, EFSDW, EFCMD, EFRW, EFRDW,
+# LL, SL, CMTL, STWP, DDBG, EDBG, MARK, SWBP (instructions of other C6000 cores or of the
+# debug logic), and any opfield the guide does not list. The names stay in c674x_mn.h
+# because the executor and the compact decoder refer to some of them.
+#
+# Notes where the guide's diagrams and TI's compiled code differ:
+#   DPINT, DPSP, DPTRUNC (.L): the guide shows src1 as 00000 and the source pair in src2;
+#   TI's compiler puts the even (low) register of the pair in src1 and the odd one in src2,
+#   so these are listed with a P1 operand.
+
+# ---------------------------------------------------------------- .L unit (conditional)
+c L 00 PACK2.L R1,R2,RD
+c L 01/even DPTRUNC.L P1,RD
+c L 02 ADD.L C1S,R2,RD
+c L 03 ADD.L R1,R2,RD
+c L 04 SUB2.L R1,R2,RD
+c L 05 ADD2.L R1,R2,RD
+c L 06 SUB.L C1S,R2,RD
+c L 07 SUB.L R1,R2,RD
+c L 08/even DPINT.L P1,RD
+c L 09/even DPSP.L P1,RD
+c L 0a SPINT.L R2,RD
+c L 0b SPTRUNC.L R2,RD
+c L 0e SSUB.L C1S,R2,RD
+c L 0f SSUB.L R1,R2,RD
+c L 10 ADDSP.L R1,R2,RD
+c L 11 SUBSP.L R1,R2,RD
+c L 12 SADD.L C1S,R2,RD
+c L 13 SADD.L R1,R2,RD
+c L 15 SUBSP.L R1,R2,RD xs1
+c L 17 SUB.L R1,R2,RD xs1
+c L 18/even ADDDP.L P1,P2,PD
+c L 19/even SUBDP.L P1,P2,PD
+c L 1a/0 ABS.L R2,RD
+c L 1a/1 SWAP4.L R2,RD
+c L 1a/2 UNPKLU4.L R2,RD
+c L 1a/3 UNPKHU4.L R2,RD
+c L 1a/4 ABS2.L R2,RD
+c L 1a/5 MVK.L X
+c L 1b PACKLH2.L R1,R2,RD
+c L 1c PACKHL2.L R1,R2,RD
+c L 1d/even SUBDP.L P1,P2,PD xs1
+c L 1e PACKH2.L R1,R2,RD
+c L 1f SSUB.L R1,R2,RD xs1
+c L 20 ADD.L C1S,P2,PD
+c L 21 ADD.L R1,P2,PD xs1
+c L 23 ADD.L R1,R2,PD
+c L 24 SUB.L C1S,P2,PD
+c L 27 SUB.L R1,R2,PD
+c L 29 ADDU.L R1,P2,PD xs1
+c L 2b ADDU.L R1,R2,PD
+c L 2c SSUB.L C1S,P2,PD
+c L 2f SUBU.L R1,R2,PD
+c L 30 SADD.L C1S,P2,PD
+c L 31 SADD.L R1,P2,PD xs1
+c L 37 SUB.L R1,R2,PD xs1
+c L 38 ABS.L P2,PD
+c L 39 INTDP.L R2,PD
+c L 3b INTDPU.L R2,PD
+c L 3f SUBU.L R1,R2,PD xs1
+c L 40 SAT.L P2,RD
+c L 41 MIN2.L R1,R2,RD
+c L 42 MAX2.L R1,R2,RD
+c L 43 MAXU4.L R1,R2,RD
+c L 44 CMPGT.L C1S,P2,RD
+c L 45 CMPGT.L R1,P2,RD xs1
+c L 46 CMPGT.L C1S,R2,RD
+c L 47 CMPGT.L R1,R2,RD
+c L 48 MINU4.L R1,R2,RD
+c L 49 INTSPU.L R2,RD
+c L 4a INTSP.L R2,RD
+c L 4b SUBC.L R1,R2,RD
+c L 4c CMPGTU.L C1U,P2,RD
+c L 4d CMPGTU.L R1,P2,RD xs1
+c L 4e CMPGTU.L C1U,R2,RD
+c L 4f CMPGTU.L R1,R2,RD
+c L 50 CMPEQ.L C1S,P2,RD
+c L 51 CMPEQ.L R1,P2,RD xs1
+c L 52 CMPEQ.L C1S,R2,RD
+c L 53 CMPEQ.L R1,R2,RD
+c L 54 CMPLT.L C1S,P2,RD
+c L 55 CMPLT.L R1,P2,RD xs1
+c L 56 CMPLT.L C1S,R2,RD
+c L 57 CMPLT.L R1,R2,RD
+c L 5a SUBABS4.L R1,R2,RD
+c L 5c CMPLTU.L C1U,P2,RD
+c L 5d CMPLTU.L R1,P2,RD xs1
+c L 5e CMPLTU.L C1U,R2,RD
+c L 5f CMPLTU.L R1,R2,RD
+c L 60 NORM.L P2,RD
+c L 61 SHLMB.L R1,R2,RD
+c L 62 SHRMB.L R1,R2,RD
+c L 63 NORM.L R2,RD
+c L 64 SSUB2.L R1,R2,RD
+c L 65 ADD4.L R1,R2,RD
+c L 66 SUB4.L R1,R2,RD
+c L 68 PACKL4.L R1,R2,RD
+c L 69 PACKH4.L R1,R2,RD
+c L 6a LMBD.L C1U,R2,RD
+c L 6b LMBD.L R1,R2,RD
+c L 6e XOR.L C1S,R2,RD
+c L 6f XOR.L R1,R2,RD
+# floating-point add/subtract on .S, in the .L-style format
+c L 70 ADDSP.S R1,R2,RD
+c L 71 SUBSP.S R1,R2,RD
+c L 72/even ADDDP.S P1,P2,PD
+c L 73/even SUBDP.S P1,P2,PD
+c L 75 SUBSP.S R2,R1,RD
+c L 77/even SUBDP.S P2,P1,PD
+c L 7a AND.L C1S,R2,RD
+c L 7b AND.L R1,R2,RD
+c L 7c ANDN.L R1,R2,RD
+c L 7e OR.L C1S,R2,RD
+c L 7f OR.L R1,R2,RD
+
+# ---------------------------------------------------------------- .M unit (conditional)
+c M 00/0-14 NOP.N X x0
+c M 00/15 IDLE.N X x0
+c M 00/24 SPMASK.N X x0
+c M 00/25 SPMASKR.N X x0
+c M 00/26 SPKERNEL.N X x0
+c M 00/27 SPKERNELR.N X x0
+c M 00/28 SPLOOP.N X x0
+c M 00/29 SPLOOPD.N X x0
+c M 00/31 SPLOOPW.N X x0
+c M 01 MPYH.M R1,R2,RD
+c M 02 SMPYH.M R1,R2,RD
+c M 03 MPYHSU.M R1,R2,RD
+c M 04 MPYI.M R1,R2,RD
+c M 05 MPYHUS.M R1,R2,RD
+c M 06 MPYI.M C1S,R2,RD
+c M 07 MPYHU.M R1,R2,RD
+c M 08 MPYID.M R1,R2,PD
+c M 09 MPYHL.M R1,R2,RD
+c M 0a SMPYHL.M R1,R2,RD
+c M 0b MPYHSLU.M R1,R2,RD
+c M 0c MPYID.M C1S,R2,PD
+c M 0d MPYHULS.M R1,R2,RD
+c M 0e/even MPYDP.M P1,P2,PD
+c M 0f MPYHLU.M R1,R2,RD
+c M 10 MPY32.M R1,R2,RD
+c M 11 MPYLH.M R1,R2,RD
+c M 12 SMPYLH.M R1,R2,RD
+c M 13 MPYLSHU.M R1,R2,RD
+c M 14 MPY32.M R1,R2,PD
+c M 15 MPYLUHS.M R1,R2,RD
+c M 16 MPY32SU.M R1,R2,PD
+c M 17 MPYLHU.M R1,R2,RD
+c M 18 MPY.M C1S,R2,RD
+c M 19 MPY.M R1,R2,RD
+c M 1a SMPY.M R1,R2,RD
+c M 1b MPYSU.M R1,R2,RD
+c M 1c MPYSP.M R1,R2,RD
+c M 1d MPYUS.M R1,R2,RD
+c M 1e MPYSU.M C1S,R2,RD
+c M 1f MPYU.M R1,R2,RD
+
+# ---------------------------------------------------------------- .S unit (conditional)
+c S 00 BPOS.S X x0
+c S 00 BDEC.S X x1
+c S 01 ADD2.S R1,R2,RD
+c S 02 SPDP.S R2,PD
+c S 03 B.S X s1 x0
+c S 04 BNOP.S X x0
+c S 05 ADDKPC.S X x0
+c S 06 ADD.S C1S,R2,RD
+c S 07 ADD.S R1,R2,RD
+c S 08 PACKHL2.S R1,R2,RD
+c S 09 PACKH2.S R1,R2,RD
+c S 0a XOR.S C1S,R2,RD
+c S 0b XOR.S R1,R2,RD
+c S 0d B.S X s1
+c S 0e MVC.S X
+c S 0f MVC.S X
+c S 10 PACKLH2.S R1,R2,RD
+c S 11 SUB2.S R1,R2,RD
+c S 12 SHL.S R2,C1U,PD
+c S 13 SHL.S R2,R1,PD
+c S 14 CMPGT2.S R1,R2,RD
+c S 15 CMPGTU4.S R1,R2,RD
+c S 16 SUB.S C1S,R2,RD
+c S 17 SUB.S R1,R2,RD
+c S 18 SHR2.S R2,C1U,RD
+c S 19 SHRU2.S R2,C1U,RD
+c S 1a OR.S C1S,R2,RD
+c S 1b OR.S R1,R2,RD
+c S 1c CMPEQ4.S R1,R2,RD
+c S 1d CMPEQ2.S R1,R2,RD
+c S 1e AND.S C1S,R2,RD
+c S 1f AND.S R1,R2,RD
+c S 20 SADD.S R1,R2,RD
+c S 22 SSHL.S R2,C1U,RD
+c S 23 SSHL.S R2,R1,RD
+c S 24 SHRU.S P2,C1U,PD
+c S 25 SHRU.S P2,R1,PD
+c S 26 SHRU.S R2,C1U,RD
+c S 27 SHRU.S R2,R1,RD
+c S 28/even CMPEQDP.S P1,P2,RD
+c S 29/even CMPGTDP.S P1,P2,RD
+c S 2a/even CMPLTDP.S P1,P2,RD
+c S 2b EXTU.S R2,R1,RD
+c S 2c ABSDP.S P2,PD
+c S 2d/even RCPDP.S P2,PD
+c S 2e/even RSQRDP.S P2,PD
+c S 2f EXT.S R2,R1,RD
+c S 30 SHL.S P2,C1U,PD
+c S 31 SHL.S P2,R1,PD
+c S 32 SHL.S R2,C1U,RD
+c S 33 SHL.S R2,R1,RD
+c S 34 SHR.S P2,C1U,PD
+c S 35 SHR.S P2,R1,PD
+c S 36 SHR.S R2,C1U,RD
+c S 37 SHR.S R2,R1,RD
+c S 38 CMPEQSP.S R1,R2,RD
+c S 39 CMPGTSP.S R1,R2,RD
+c S 3a CMPLTSP.S R1,R2,RD
+c S 3b SET.S R2,R1,RD
+c S 3c/0 ABSSP.S R2,RD
+c S 3c/2 UNPKLU4.S R2,RD
+c S 3c/3 UNPKHU4.S R2,RD
+c S 3d RCPSP.S R2,RD
+c S 3e RSQRSP.S R2,RD
+c S 3f CLR.S R2,R1,RD
+
+# ---------------------------------------------------------------- .D unit (conditional)
+c D 00 MVK.D X
+c D 10 ADD.D R2,R1,RD
+c D 11 SUB.D R2,R1,RD
+c D 12 ADD.D R2,C1U,RD
+c D 13 SUB.D R2,C1U,RD
+c D 30 ADDAB.D R2,R1,RD
+c D 31 SUBAB.D R2,R1,RD
+c D 32 ADDAB.D R2,C1U,RD
+c D 33 SUBAB.D R2,C1U,RD
+c D 34 ADDAH.D R2,R1,RD
+c D 35 SUBAH.D R2,R1,RD
+c D 36 ADDAH.D R2,C1U,RD
+c D 37 SUBAH.D R2,C1U,RD
+c D 38 ADDAW.D R2,R1,RD
+c D 39 SUBAW.D R2,R1,RD
+c D 3a ADDAW.D R2,C1U,RD
+c D 3b SUBAW.D R2,C1U,RD
+c D 3c ADDAD.D R2,R1,RD
+c D 3d ADDAD.D R2,C1U,RD
+
+# ------------------------------------------- extended .M / .D / .S formats (conditional)
+c E 00 MPY2.M R1,R2,PD
+c E 01 SMPY2.M R1,R2,PD
+c E 02 DOTPSU4.M R1,R2,RD
+c E 03/0 SWI.N X x0
+c E 03/21 MVD.M P2,PD
+c E 03/24 XPND4.M R2,RD
+c E 03/25 XPND2.M R2,RD
+c E 03/26 MVD.M R2,RD
+c E 03/28 SHFL.M R2,RD
+c E 03/29 DEAL.M R2,RD
+c E 03/30 BITC4.M R2,RD
+c E 03/31 BITR.M R2,RD
+c E 04 MPYU4.M R1,R2,PD
+c E 05 MPYSU4.M R1,R2,PD
+c E 06 DOTPU4.M R1,R2,RD
+c E 07 DOTPNRSU2.M R1,R2,RD
+c E 09 DOTPN2.M R1,R2,RD
+c E 0b DOTP2.M R1,R2,PD
+c E 0c DOTP2.M R1,R2,RD
+c E 0d DOTPRSU2.M R1,R2,RD
+c E 0e MPYLIR.M R1,R2,RD
+c E 10 MPYHIR.M R1,R2,RD
+c E 11 GMPY4.M R1,R2,RD
+c E 12 AVGU4.M R1,R2,RD
+c E 13 AVG2.M R1,R2,RD
+c E 14 MPYHI.M R1,R2,PD
+c E 15 MPYLI.M R1,R2,PD
+c E 16 MPYSPDP.M R1,P2,PD
+c E 17 MPYSP2DP.M R1,R2,PD
+c E 18 MPY32U.M R1,R2,PD
+c E 19 MPY32US.M R1,R2,PD
+c E 1a SSHVR.M R2,R1,RD
+c E 1c SSHVL.M R2,R1,RD
+c E 1d ROTL.M R2,R1,RD
+c E 1e ROTL.M R2,C1U,RD
+c E 20 ANDN.D R1,R2,RD
+c E 22 OR.D R1,R2,RD
+c E 23 OR.D C1S,R2,RD
+c E 24 ADD2.D R1,R2,RD
+c E 25 SUB2.D R1,R2,RD
+c E 26 AND.D R1,R2,RD
+c E 27 AND.D C1S,R2,RD
+c E 2a ADD.D R1,R2,RD
+c E 2b ADD.D C1S,R2,RD
+c E 2c SUB.D R1,R2,RD
+c E 2e XOR.D R1,R2,RD
+c E 2f XOR.D C1S,R2,RD
+c E 30 SADD2.S R1,R2,RD
+c E 31 SADDUS2.S R1,R2,RD
+c E 32 SPACK2.S R1,R2,RD
+c E 33 SADDU4.S R1,R2,RD
+c E 34 SPACKU4.S R1,R2,RD
+c E 35 SUB.S R2,R1,RD
+c E 36 ANDN.S R1,R2,RD
+c E 37 SHR2.S R2,R1,RD
+c E 38 SHRU2.S R2,R1,RD
+c E 39 SHLMB.S R1,R2,RD
+c E 3a SHRMB.S R1,R2,RD
+c E 3b DMV.S R1,R2,PD
+c E 3c MIN2.S R1,R2,RD
+c E 3d MAX2.S R1,R2,RD
+c E 3f PACK2.S R1,R2,RD
+
+# ------------------------------------------------ creg=0 z=1 space (unconditional only)
+n L 0c ADDSUB.L R1,R2,PD
+n L 0d ADDSUB2.L R1,R2,PD
+n L 0e SADDSUB.L R1,R2,PD
+n L 0f SADDSUB2.L R1,R2,PD
+n L 33 DPACKX2.L R1,R2,PD
+n L 34 DPACK2.L R1,R2,PD
+n L 36 SHFL3.L R1,R2,PD
+n L 6e XOR.L C1S,P2,PD
+n L 6f/even XOR.L P1,P2,PD
+n L 7b/even AND.L P1,P2,PD
+n L 7c/even ANDN.L P1,P2,PD
+n L 7f/even OR.L P1,P2,PD
+n M 00/0 SWE.N X x0
+n M 00/1 SWENR.N X x0
+n M 00/2 DINT.N X x0
+n M 00/3 RINT.N X x0
+n S 0a XOR.S C1S,P2,PD
+n S 0b/even XOR.S P1,P2,PD
+n S 1b/even OR.S P1,P2,PD
+n S 1f/even AND.S P1,P2,PD
+n E 0a CMPY.M R1,R2,PD
+n E 0b CMPYR.M R1,R2,RD
+n E 0c CMPYR1.M R1,R2,RD
+n E 0f MPY2IR.M R1,R2,PD
+n E 14/even DDOTPL2R.M P1,R2,RD
+n E 15/even DDOTPH2R.M P1,R2,RD
+n E 16/even DDOTPL2.M P1,R2,PD
+n E 17/even DDOTPH2.M P1,R2,PD
+n E 18 DDOTP4.M R1,R2,PD
+n E 19 SMPY32.M R1,R2,RD
+n E 1b XORMPY.M R1,R2,RD
+n E 1f GMPY.M R1,R2,RD
+n E 36/even ANDN.S P1,P2,PD
+n E 3b RPACK2.S R1,R2,RD
+
+# --------------------------------------------- formats decoded by hand in c674x.c (X)
+# PATTERN lines: SPACE pat BITS MNEMONIC.UNIT X; BITS gives w[12:1] from bit 12 down to bit 1,
+# '0'/'1' fixed, '.' any, 'm' load/store addressing mode (w[12:9] one of 0000 0001 0100 0101 1xxx).
+# .D load/store, base + offset (bit 8 = r, bit 7 = y, bits 6..4 = op, bits 3..2 = 01)
+c pat mmmm0.00001. LDHU.D X
+c pat mmmm0.00101. LDBU.D X
+c pat mmmm0.01001. LDB.D X
+c pat mmmm0.01101. STB.D X
+c pat mmmm0.10001. LDH.D X
+c pat mmmm0.10101. STH.D X
+c pat mmmm0.11001. LDW.D X
+c pat mmmm0.11101. STW.D X
+c pat mmmm1.00001. PLD.D X
+c pat mmmm1.01001. LDNDW.D X
+c pat mmmm1.01101. LDNW.D X
+c pat mmmm1.10001. STDW.D X
+c pat mmmm1.10101. STNW.D X
+c pat mmmm1.11001. LDDW.D X
+c pat mmmm1.11101. STNDW.D X
+# .D load/store, *+B14/B15[ucst15] (bits 3..2 = 11)
+c pat ......00011. LDHU.D X
+c pat ......00111. LDBU.D X
+c pat ......01011. LDB.D X
+c pat ......01111. STB.D X
+c pat ......10011. LDH.D X
+c pat ......10111. STH.D X
+c pat ......11011. LDW.D X
+c pat ......11111. STW.D X
+# .S constants and branch displacement (bits 6..2)
+c pat ......00100. B.S X
+c pat ......01010. MVK.S X
+c pat ......10100. ADDK.S X
+c pat ......11010. MVKH.S X
+# .S field operations with constants (bits 7..6 = op, bits 5..2 = 0010)
+c pat .....000010. EXTUK.S X
+c pat .....010010. EXTK.S X
+c pat .....100010. SETK.S X
+c pat .....110010. CLRK.S X
+# creg=0 z=1 space
+n pat .......0100. CALLP.S X
+n pat ......01111. ADDABL.D X
+n pat ......10111. ADDAHL.D X
+n pat ......11111. ADDAWL.D X

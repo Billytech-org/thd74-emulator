@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: MIT
+name: build
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux:
+    name: Linux build and tests (Ubuntu 24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends git make patch xz-utils build-essential \
+            python3 python3-venv ninja-build pkg-config flex bison libglib2.0-dev libpixman-1-dev libfdt-dev
+      - name: QEMU source (release tarball, pinned SHA-256)
+        uses: actions/cache@v4
+        with:
+          path: qemu-machine/qemu-11.1.1.tar.xz
+          key: qemu-11.1.1-tarball
+      - name: Build
+        run: make build QEMU_FROM=download JOBS=4
+      - name: Tests (no TI or Kenwood material needed)
+        run: make test
+      # Optional: the 12 TI-compiled DSP tests and the dis6x cross-check of the decode table.
+      # Set the repository variable TI_CGT_URL to a download of TI's C6000 code generation
+      # tools installer (Linux x64, 8.5.0.LTS) to enable it; TI's tools are never stored here.
+      - name: DSP tests with TI's C6000 tools
+        if: ${{ vars.TI_CGT_URL != '' }}
+        env:
+          TI_CGT_URL: ${{ vars.TI_CGT_URL }}
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/cgt.bin" "$TI_CGT_URL"
+          chmod +x "$RUNNER_TEMP/cgt.bin"
+          "$RUNNER_TEMP/cgt.bin" --mode unattended --prefix "$RUNNER_TEMP/ti"
+          make test-dsp CGT="$(ls -d "$RUNNER_TEMP"/ti/ti-cgt-c6000_*)"
+
+  linux-docker:
+    name: Linux build from the Dockerfile (Debian 12)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: docker build
+        run: docker build -f docker/linux.Dockerfile --build-arg JOBS=4 -t thd74-emu .
+
+  windows-cross:
+    name: Windows x86_64 cross-build (Fedora 42 MinGW-w64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: docker build
+        run: docker build -f docker/win64.Dockerfile --build-arg JOBS=4 -t thd74-emu-win64 .
+      - name: Bundle qemu-system-arm.exe with its DLLs
+        run: |
+          mkdir -p out
+          docker run --rm -v "$PWD/out:/out" thd74-emu-win64 sh docker/win64-bundle.sh /out/thd74-qemu-win64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thd74-qemu-win64
+          path: out/thd74-qemu-win64
+          retention-days: 14

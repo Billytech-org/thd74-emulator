@@ -119,6 +119,19 @@
 #include "thd74.h"
 #include "c6x_dsp.h"
 
+/*
+ * Live audio streams (emu/panel) are POSIX FIFOs. Windows has none: there audio-out and
+ * audio-in name ordinary files (record, play back); a stream transport for Windows is E6.
+ */
+#ifdef _WIN32
+#define THD74_IS_FIFO(mode) 0
+#ifndef O_NONBLOCK
+#define O_NONBLOCK 0
+#endif
+#else
+#define THD74_IS_FIFO(mode) S_ISFIFO(mode)
+#endif
+
 OBJECT_DECLARE_SIMPLE_TYPE(DspState, THD74_DSP)
 
 #define DSP_HZ        288000000ull
@@ -928,7 +941,7 @@ static void *sim_thread(void *opaque)
             if (path) {
                 struct stat st;
 
-                if (stat(path, &st) == 0 && S_ISFIFO(st.st_mode)) {
+                if (stat(path, &st) == 0 && THD74_IS_FIFO(st.st_mode)) {
                     /* live stream (emu/panel): needs a reader already, never blocks */
                     s->aout_fd = open(path, O_WRONLY | O_NONBLOCK);
                     s->aout_stream = s->aout_fd >= 0;
@@ -965,7 +978,7 @@ static void *sim_thread(void *opaque)
             s->ain_bn = s->ain_bp = 0;
             s->ain_idle = 0;
             struct stat st;
-            if (path && stat(path, &st) == 0 && S_ISFIFO(st.st_mode)) {
+            if (path && stat(path, &st) == 0 && THD74_IS_FIFO(st.st_mode)) {
                 /* live stream (emu/panel microphone): read as it arrives, silence when empty */
                 s->ain_fd = open(path, O_RDONLY | O_NONBLOCK);
                 s->ain_stream = s->ain_fd >= 0;
