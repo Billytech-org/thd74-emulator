@@ -43,15 +43,22 @@ Desktop shortcuts, `/D=C:\some\folder` as the last argument for another folder).
 *TH-D74 Emulator* starts the front panel in the background and opens it in an Edge app window (its own
 profile, under the data folder). With no image yet, the page shows **Import your Kenwood updater**: pick
 `TH-D74_V111_e.exe`, press **Import**. The page sends the file to the panel on this computer
-(127.0.0.1 only), and `tools\thd74_import.py` checks its SHA-256 (only the stock V1.11 updater, or a
-FrankenVerter-patched V1.11 updater after the stock one, is accepted), decodes the firmware with the
-project's own decoder, and boots the image once headless for about 30 seconds so the firmware writes its
-settings. The updater is never run. Then the radio starts on its own.
+(127.0.0.1 only), and `tools\thd74_import.py` checks it, decodes the firmware with the project's own
+decoder, and boots the image once headless for about 30 seconds so the firmware writes its settings. The
+page shows each step as it runs (checking the file, decoding, building the image, the first boot with a
+countdown, ready) and says which kind of updater it is. The updater is never run. Then the new image is
+selected and the radio starts on its own.
+
+Any valid V1.11 updater imports, in any order: Kenwood's stock one, one patched by FrankenVerter (its web
+wizard or your own build; listed as "Frank Mode: <file name>"), or another modified V1.11 one (listed as
+"Modified V1.11: <file name>"). A file that is not a V1.11 updater, or whose own check values are wrong,
+is refused with the reason.
 
 ![The import page on first run (Windows 11, Edge)](img/win_import.png)
 
-*Import Kenwood updater* (Start menu, or **Import...** in the panel's tool bar) imports another one later,
-for example a FrankenVerter-patched updater, which then appears in the image list as "Frank Mode".
+*Import Kenwood updater* (Start menu, or **Import...** in the panel's tool bar) imports another one later.
+The image list in the tool bar switches between them. Importing a file of the same name again replaces its
+image; **Delete** removes the selected one (its image and saved settings; your updater file is not touched).
 
 ## Using it
 

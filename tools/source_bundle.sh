@@ -14,7 +14,7 @@ set -eu
 OUT=${1:?usage: source_bundle.sh OUTDIR [STAGE]}
 STAGE=${2:-$OUT/stage}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-VERSION=${VERSION:-0.1.0}
+VERSION=${VERSION:-0.1.1}
 QEMU_SRC=${QEMU_SRC:-$ROOT/qemu-machine/qemu-src}
 FEDORA_ARCHIVE=${FEDORA_ARCHIVE:-https://dl.fedoraproject.org/pub/archive/fedora/linux}
 SHA=$(sed -n 's/^QEMU_TARBALL_SHA256=//p' "$ROOT/qemu-machine/setup.sh")

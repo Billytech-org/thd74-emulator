@@ -96,3 +96,25 @@ button { font: inherit; color: inherit; }
               background: #0a0c0f; border: 1px solid var(--edge); border-radius: 6px; white-space: pre-wrap; }
 .import-log.bad { color: var(--red); }
 .import-log.good { color: var(--teal); }
+.import-progress.hidden, .import-error.hidden { display: none; }
+.import-kind { margin: 12px 0 4px; color: var(--teal); font-weight: 600; min-height: 1.2em; }
+.import-steps { list-style: none; margin: 6px 0; padding: 0; }
+.import-steps li { padding: 2px 0 2px 26px; position: relative; color: var(--dim); }
+.import-steps li::before { content: "\25CB"; position: absolute; left: 4px; }
+.import-steps li.done { color: inherit; }
+.import-steps li.done::before { content: "\2713"; color: var(--teal); }
+.import-steps li.active { color: var(--orange); font-weight: 600; }
+.import-steps li.active::before { content: ""; left: 3px; top: 6px; width: 10px; height: 10px; border-radius: 50%;
+  border: 2px solid var(--orange); border-right-color: transparent; animation: spin .8s linear infinite; }
+.import-steps li.failed { color: var(--red); }
+.import-steps li.failed::before { content: "\2717"; color: var(--red); }
+.import-steps li .t { color: var(--dim); font-weight: 400; margin-left: 6px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.bar-outer { height: 8px; margin: 8px 0 4px; background: #0a0c0f; border: 1px solid var(--edge); border-radius: 4px;
+             overflow: hidden; }
+.bar-inner { height: 100%; width: 0; background: var(--orange); transition: width .4s linear; }
+.import-note { color: var(--dim); font-size: 13px; min-height: 1.2em; }
+.import-error { margin: 12px 0 0; padding: 8px 10px; color: var(--red); border: 1px solid var(--red);
+                border-radius: 6px; background: rgba(255, 60, 60, .08); }
+.import-details { margin-top: 10px; color: var(--dim); font-size: 13px; }
+.import-details .import-log { margin-top: 6px; }

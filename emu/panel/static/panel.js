@@ -10,7 +10,8 @@
   buildRadio(layout);
   const lcd = $("lcd"), ctx = lcd.getContext("2d"), img = ctx.createImageData(240, 180);
   const overlay = $("overlay"), overlayText = $("overlay-text");
-  let state = { phase: "off" }, seq = -1;
+  let state = { phase: "off" }, seq = -1, imagesSig = "";
+  const delBtn = $("delete");
   const want = new URLSearchParams(location.search).get("mode");
 
   const post = (path, body) => fetch(path, {
@@ -125,12 +126,19 @@
   // ------------------------------------------------------------- state
   function show(s) {
     state = s;
-    if (s.images && imageSel.options.length !== s.images.length) {
+    const sig = (s.images || []).map((i) => `${i.name}=${i.label}`).join("|");
+    if (s.images && sig !== imagesSig) {
+      const keep = imageSel.value;
+      imagesSig = sig;
       imageSel.innerHTML = "";
       for (const im of s.images) imageSel.add(new Option(im.label, im.name));
-      if (want && s.images.some((i) => i.name === want)) imageSel.value = want;
+      if (s.images.some((i) => i.name === keep)) imageSel.value = keep;
+      else if (want && s.images.some((i) => i.name === want)) imageSel.value = want;
     }
     if (s.mode && document.activeElement !== imageSel) imageSel.value = s.mode;
+    const cur = (s.images || []).find((i) => i.name === imageSel.value);
+    delBtn.hidden = !(cur && cur.imported);
+    delBtn.disabled = !!(s.importer && s.importer.running);
     runBtn.textContent = s.phase === "off" ? "Start" : "Stop";
     const label = (s.images || []).find((i) => i.name === s.mode);
     let text;
@@ -158,52 +166,145 @@
   }
 
   // ------------------------------------------------------------- import page
+  // The import runs on the server in the background; /api/state "importer" reports its step (check, decode,
+  // build, boot, ready), the decode fraction and the first boot's seconds. The page shows them as a step list
+  // with a bar, so it never looks frozen, and the Import button stays off while it runs.
   const imp = $("import"), impFile = $("import-file"), impGo = $("import-go"), impLog = $("import-log");
-  let impShown = false, impWasRunning = false, impDismissed = false;
+  const impProg = $("import-progress"), impSteps = $("import-steps"), impBar = $("import-bar");
+  const impNote = $("import-note"), impKind = $("import-kind"), impErr = $("import-error");
+  let impShown = false, impWasRunning = false, impDismissed = false, impUploading = false, impDoneAt = 0;
+  let impTried = false;                                  // this page started (or saw) an import: show its steps
+  let impLast = null, impLastAt = 0, impStartedAt = 0, impBarMax = 0, impSecsMax = 0;   // the last importer state, when it came, when we began
+  // a local clock between two answers of the server (it reports every 0.5 s, the first boot every 2 s)
+  setInterval(() => {
+    const im = impLast;
+    if (!impShown || !im || !im.running || impUploading) return;
+    const dt = (Date.now() - impLastAt) / 1000;
+    const local = { ...im, seconds: im.step === "boot" ? Math.round(im.seconds + Math.min(dt, 3)) : im.seconds };
+    drawSteps(local, false);
+    impNote.textContent = `Working… ${Math.round((Date.now() - (impStartedAt || impLastAt - 1000 * im.elapsed)) / 1000)} s`;
+  }, 250);
   const wantImport = new URLSearchParams(location.search).has("import");
   function showImport(on) { impShown = on; imp.classList.toggle("hidden", !on); }
+  function impError(text) {
+    impErr.textContent = text || "";
+    impErr.classList.toggle("hidden", !text);
+  }
+  function drawSteps(im, failed) {
+    const keys = im.steps.map((x) => x.key);
+    const at = keys.indexOf(im.step);
+    impSteps.innerHTML = "";
+    im.steps.forEach((x, n) => {
+      const li = document.createElement("li");
+      li.dataset.step = x.key;
+      li.textContent = x.label;
+      const done = im.result ? true : n < at;
+      li.className = done ? "done" : n === at ? (failed ? "failed" : "active") : "";
+      let t = "";
+      if (n === at && !im.result && !failed) {
+        if (x.key === "check" && impUploading) t = "sending the file to the emulator…";
+        if (x.key === "decode") t = `${Math.round(100 * im.fraction)} %`;
+        if (x.key === "boot") {
+          impSecsMax = Math.max(impSecsMax, im.seconds);
+          const left = im.boot_expected - impSecsMax;
+          t = left > 0 ? `${impSecsMax} s, about ${left} s left` : `${impSecsMax} s, finishing…`;
+        }
+      }
+      if (t) { const sp = document.createElement("span"); sp.className = "t"; sp.textContent = t; li.append(sp); }
+      impSteps.append(li);
+    });
+    // the bar: decode 5-35 %, build 35-40 %, first boot 40-98 %, ready 100 %
+    let pct = 0;
+    if (im.result) pct = 100;
+    else if (im.step === "check") pct = 3;
+    else if (im.step === "decode") pct = 5 + 30 * im.fraction;
+    else if (im.step === "build") pct = 37;
+    else if (im.step === "boot") pct = 40 + 58 * Math.min(1, im.seconds / Math.max(1, im.boot_expected));
+    else if (im.step === "ready") pct = 99;
+    impBarMax = failed ? pct : Math.max(impBarMax, pct);    // never backwards (the local clock runs ahead)
+    impBar.style.width = `${impBarMax.toFixed(1)}%`;
+    impBar.style.background = failed ? "var(--red)" : "";
+  }
   function importState(s) {
     const im = s.importer;
     if (!im) return;
     $("import-open").hidden = !im.available;
     if (!im.available) return;
     if (!impShown && !impDismissed && (wantImport || !(s.images || []).length)) showImport(true);
+    if (im.running && !impShown) showImport(true);       // an import from another page or the Start menu
     if (!impShown) return;
-    impGo.disabled = im.running || !impFile.files.length;
-    impFile.disabled = im.running;
-    if (im.running || im.log.length) {
+    impGo.disabled = im.running || impUploading || !impFile.files.length;
+    impFile.disabled = im.running || impUploading;
+    if (im.running) impTried = true;
+    impProg.classList.toggle("hidden", !impTried);
+    if (im.running && (!impLast || !impLast.running)) impStartedAt = impStartedAt || Date.now() - 1000 * im.elapsed;
+    if (im.running) { impLast = im; impLastAt = Date.now(); }
+    if (impTried && !impUploading) {
+      drawSteps(im, !!im.error);
+      impKind.textContent = im.kind ? `${im.file || "This file"}: ${im.kind.text}` : (im.file ? im.file : "");
+      impNote.textContent = im.running ? `Working… ${Math.round((Date.now() - (impStartedAt || Date.now())) / 1000)} s`
+        : im.result ? `Ready: ${im.result.label}. Starting it…` : "";
+      if (!im.running) { impLast = null; impStartedAt = 0; }
+    }
+    if (im.log.length) {
       impLog.textContent = im.log.join("\n") + (im.running ? "\n…" : "");
       impLog.scrollTop = impLog.scrollHeight;
     }
     impLog.className = "import-log" + (im.error ? " bad" : im.result ? " good" : "");
-    if (impWasRunning && !im.running && im.result) {   // done: run the new image
-      impLog.textContent += `\nReady: ${im.result.label}. Starting it…`;
-      imageSel.innerHTML = "";
-      setTimeout(() => { showImport(false); post("/api/start", { mode: im.result.name }); }, 1500);
+    if (!im.running && im.error && impTried) impError(`Not imported: ${im.error}`);
+    if (impWasRunning && !im.running && im.result) {   // done: the server has selected and started it
+      impDoneAt = Date.now();
+      impNote.textContent = `Ready: ${im.result.label}. Starting it…`;
+      impFile.value = "";
+      setTimeout(() => {
+        if (impDoneAt && !state.importer?.running) { showImport(false); impDoneAt = 0; impTried = false; }
+      }, 2500);
     }
-    impWasRunning = im.running;
+    if (!impUploading) impWasRunning = im.running;
   }
-  impFile.addEventListener("change", () => { impGo.disabled = !impFile.files.length; });
+  impFile.addEventListener("change", () => {
+    impGo.disabled = !impFile.files.length;
+    impError("");
+  });
   impGo.addEventListener("click", async () => {
     const f = impFile.files[0];
     if (!f) return;
-    impGo.disabled = true;
+    impGo.disabled = impFile.disabled = true;
+    impUploading = impTried = true;
+    impDoneAt = 0;
+    impStartedAt = Date.now();
+    impBarMax = impSecsMax = 0;
+    impError("");
     impLog.className = "import-log";
     impLog.textContent = `Reading ${f.name} (${f.size} bytes)…`;
+    impProg.classList.remove("hidden");
+    drawSteps({ steps: (state.importer && state.importer.steps) || [{ key: "check", label: "Checking the file" }],
+                step: "check", fraction: 0, seconds: 0, boot_expected: 32 }, false);
+    impKind.textContent = f.name;
+    impNote.textContent = "Sending the file to the emulator…";
     try {
-      const r = await fetch("/api/import", { method: "POST", body: await f.arrayBuffer(),
+      const r = await fetch("/api/import", { method: "POST", body: f,   // a File streams; no copy in the page
         headers: { "Content-Type": "application/octet-stream", "X-Updater-Name": f.name } });
       const j = await r.json();
-      if (!j.ok) { impLog.className = "import-log bad"; impLog.textContent = j.error; }
+      impUploading = false;
+      if (!j.ok) { impError(`Not imported: ${j.error}`); impGo.disabled = impFile.disabled = false; }
       else { impWasRunning = true; show(j); }
-    } catch (e) { impLog.className = "import-log bad"; impLog.textContent = String(e); }
+    } catch (e) {
+      impUploading = false;
+      impError(`Not imported: the emulator did not answer (${e}).`);
+      impGo.disabled = impFile.disabled = false;
+    }
   });
-  $("import-open").addEventListener("click", () => { impDismissed = false; showImport(true); });
+  $("import-open").addEventListener("click", () => {
+    impDismissed = false; impDoneAt = 0; impError("");
+    impTried = !!state.importer?.running;
+    showImport(true);
+  });
   $("import-close").addEventListener("click", () => { impDismissed = true; showImport(false); });
 
   async function poll() {
     try { show(await (await fetch("/api/state")).json()); } catch (e) { status.textContent = "panel server not reachable"; }
-    setTimeout(poll, 1000);
+    setTimeout(poll, state.importer && state.importer.running || impUploading ? 500 : 1000);
   }
 
   // ------------------------------------------------------------- LCD
@@ -279,6 +380,15 @@
     const name = imageSel.options[imageSel.selectedIndex]?.text;
     if (confirm(`Discard the saved settings of "${name}" and go back to the original image?`))
       post("/api/reset", { mode: imageSel.value });
+  });
+
+  delBtn.addEventListener("click", async () => {
+    const name = imageSel.options[imageSel.selectedIndex]?.text;
+    if (!confirm(`Delete "${name}"?\n\nIts flash image and the radio settings saved with it are removed from this ` +
+                 "computer. Your updater file is not touched; you can import it again."))
+      return;
+    const r = await post("/api/delete", { mode: imageSel.value });
+    if (r && r.ok === false) alert(`Not deleted: ${r.error}`);
   });
 
   // for artwork scripts (art/panel.js) and tests; ptt_local = PTT held on this page (gates the microphone)

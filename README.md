@@ -54,27 +54,33 @@ Never commit the updater, or anything made from it, to this repository. `.gitign
 1. **Stock**: Kenwood's own V1.11 firmware, unmodified, as the real radio runs it. Import the stock
    updater as above. The panel lists it as "Stock firmware (V1.11)".
 2. **Patched (FrankenVerter)**: FrankenVerter's web wizard patches your own updater and gives you a new
-   `.exe`. Import that one too, after the stock one (the stock image is the reference it is checked
-   against):
+   `.exe`. Import it directly, with or without the stock one, in any order:
 
-       tools/thd74_import.py TH-D74_V111_FRANK.exe        # becomes "frank", label "Frank Mode"
+       tools/thd74_import.py TH-D74_V111_FRANK.exe        # image "TH-D74_V111_FRANK", "Frank Mode: ..."
 
-   The importer accepts it only if it decodes, has exactly the stock segment list, passes the updater's
-   own check values, and differs from stock only inside FrankenVerter's patch windows: the DSP program at
-   FrankenVerter's stubs and in its module area (which must have been empty), the ARM program at short
-   hook sites and in its erased code area (only over erased bytes, never in the header), and at most the
-   power-on picture. Font and data segments must be unchanged. Run the multi-mode build in the emulator
-   before you ever flash a radio.
+   Every file must decode as a V1.11 updater with exactly the V1.11 segment list and pass the updater's
+   own check values (record sums, CA/CB word sums, #FC, the check bytes); anything else is refused with
+   the reason. A patched one is classed **Frank Mode** when it differs from stock only inside
+   FrankenVerter's patch windows: the DSP program at FrankenVerter's stubs and in its (empty in stock)
+   module area, the ARM program at hook sites and in its erased code area (never in the header), and at
+   most the power-on picture (a PNG of the stock size); font, data and banner unchanged. The repository
+   holds no stock bytes for this, only hashes of the stock segments (`STOCK_REF` in the importer: whole
+   segments, the ARM header, the ARM code in 4 KiB blocks, DSP and pictures with those windows masked
+   out). If the stock image is imported too, the exact byte-for-byte window check runs as well. Any
+   other valid V1.11 updater is imported as **Modified V1.11**, with what differs listed in its
+   `image.json`. Run the multi-mode build in the emulator before you ever flash a radio.
 3. **Build your own**: a FrankenVerter updater you built yourself (its `tools/mkupdaters.sh`) is
-   imported the same way. Give it its own name and label so it sits beside the others, and pass your
-   ARM patch manifest to check the ARM changes against its exact sites:
+   imported the same way, under its file name (or `--name/--label`). With the stock reference at hand
+   you can pass your ARM patch manifest to check the ARM changes against its exact sites:
 
-       tools/thd74_import.py --name custom --label "My build" \
+       tools/thd74_import.py --name mybuild --label "My build" \
            --manifest build/arm/patch/patch.json build/radio/TH-D74_V111_FRANK_B.exe
+
+   Importing a file of the same name again replaces its image; `--delete NAME` removes one.
 
    You can also build the emulator itself from this source, change the machine, and test your work.
 
-`emu/panel/panel.py` lists every imported image (stock, frank, your own) with its label;
+`emu/panel/panel.py` lists every imported image (stock, Frank Mode ones, others) with its label;
 `emu/run_qemu.sh` runs the stock one (`THD74_IMAGE=` another).
 
 ## What is here

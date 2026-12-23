@@ -110,6 +110,15 @@ test below; do not use it otherwise.
 
 ## Test
 
+    emu/panel/import_test.py                                     # stand-in QEMU, synthetic updaters
+    emu/panel/import_test.py --qemu QEMU --updater A.exe --updater B.exe --expect frank,stock
+
+The import page in headless Chromium, on a temporary data folder (deleted after): an invalid file is
+refused in plain words; each import shows its steps in order (decode percentage, first-boot seconds and
+countdown), the bar grows, the page never stands still for more than 3 s, the Import button is off while it
+runs; then the image is selected and started (with a real QEMU: it boots), the list holds every image, and
+Delete removes one.
+
     emu/panel/panel_test.py --image stock=PATH/flash.bin --card PATH/card.img [--shots DIR]
 
 Starts its own `panel.py` and QEMU in a temporary folder and drives the page in headless Chromium (Playwright;

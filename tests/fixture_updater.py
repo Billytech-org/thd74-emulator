@@ -29,7 +29,7 @@ def stock_segments():
     fw[0:0x40] = _rand(1, 0x40)                           # a header-like start
     fw[0x64:0x100] = _rand(2, 0x9C)
     fw[0x100:0x8000] = _rand(3, 0x7F00)                   # "code" with room for hook sites
-    fw[T.FW_CODE_SPACE[0] - T.FW_DDR + 0x8000] = 0x10      # one "stock" byte inside the code space
+    # the code space (FW_CODE_SPACE to the end) stays erased, as in V1.11
     s[T.FW] = bytes(fw)                                   # 0x40..0x5F and 0x62..0x63 stay 0xFF
     img = bytearray(b"\xff" * 0x60000)
     n = 848
@@ -46,8 +46,8 @@ def stock_segments():
     for a, k in T.DSP_STUBS:                              # the stub addresses hold "stock" code
         off = next(p + a - b for p, z, b in T.DSP_PIECES if b <= a < b + z)
         dsp[off:off + k] = _rand(a, k)
-    mod = 0x60000 + T.DSP_MODULE[0] - 0xC2000000
-    dsp[mod:mod + 0x2000] = bytes(0x2000)                 # the module window is empty (zeros)
+    mod, end = (0x60000 + a - 0xC2000000 for a in T.DSP_MODULE)
+    dsp[mod:end] = bytes(end - mod)                       # the module window is empty (zeros), as in V1.11
     s[T.DSP] = bytes(dsp)
     s[T.DATA] = _rand(5, 0x800) + b"\xff" * (0x200000 - 0x800)
     s[T.FONT] = _rand(6, 0x800) + b"\xff" * (0xC0000 - 0x800)

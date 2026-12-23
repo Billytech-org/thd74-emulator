@@ -36,10 +36,14 @@ this process can talk to it, no port is opened) and audio runs over TCP connecti
 of this server on 127.0.0.1 (audio-out/audio-in tcp:127.0.0.1:PORT). --monitor and --audio pick either
 on any platform (the Linux test runs both).
 
-First run: with no image imported the page shows an import page: pick your own updater .exe, the page
-uploads it to this server (127.0.0.1 only), which runs tools/thd74_import.py on it (decode, check, first
-boot) and adds the image. --idle-exit SECS ends the server (and its QEMU) SECS seconds after the last
-page has closed (the Windows launcher uses it, so nothing keeps running in the background).
+First run: with no image imported the page shows an import page: pick your own updater .exe (stock, patched
+by FrankenVerter, or another valid V1.11 one; any order), the page uploads it to this server (127.0.0.1
+only), which runs tools/thd74_import.py on it in the background (POST /api/import; the steps check, decode,
+build, first boot, ready are in GET /api/state "importer", which the page polls), adds the image, selects it
+and starts it. Importing a file of the same name again replaces its image (and its working copy); POST
+/api/delete {"mode": NAME} deletes an imported image. --idle-exit SECS ends the server (and its QEMU) SECS
+seconds after the last page has closed (the Windows launcher uses it, so nothing keeps running in the
+background).
 
 Security: binds to 127.0.0.1; requests whose Host is not 127.0.0.1/localhost:PORT, or whose Origin is another
 site, are refused (a web page elsewhere must not drive the radio). --test-hooks adds /api/test (ADC and
@@ -53,6 +57,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -74,6 +79,7 @@ KEYS = {"MODE": 0x33, "MENU": 0x32, "AB": 0x31, "F": 0x30, "MONI": 0x04, "UP": 0
 # GPIO bank 0/1 input word (thd74.c): idle = all released, PLLs locked; PTT = GP0[7] low, power = GPIO1[15] low.
 GPIO_IDLE, GPIO_PTT, GPIO_POWER = 0x8800A080, 0x00000080, 0x80000000
 LABELS = {"stock": "Stock firmware", "frank": "Frank Mode"}
+KINDS = {}                                                 # imported image name -> stock / frank / custom
 # LCD grab period. Not faster than 0.2 s: HMP commands at 30-50 ms intervals were seen to end in a firmware
 # watchdog reset about a minute later (each command pauses the machine briefly).
 GRAB_PERIOD = 0.2
@@ -604,6 +610,15 @@ class Radio:
             flash = self.run / mode / "flash.bin"
             flash.unlink(missing_ok=True)
 
+    def forget_image(self, mode):
+        """Stop it if it runs and delete its working folder (RUN/<mode>: flash copy, logs)."""
+        with self.lock:
+            if self.running() and self.mode == mode:
+                self.stop()
+            d = self.run / mode
+            if d.is_dir() and d.parent == self.run:
+                shutil.rmtree(d, ignore_errors=True)
+
     # ------------------------------------------------------------------ inputs
     def hmp(self, c):
         mon = self.mon
@@ -703,24 +718,37 @@ class Radio:
                 "audio": {"streaming": bool(run and self.audio_attached), "rate": round(self.speaker.rate)
                           if run and self.speaker else 0,
                           "mic_samples": self.mic.samples if run and self.mic else 0},
-                "images": [{"name": n, "label": LABELS.get(n, n)} for n in self.images],
+                "images": [{"name": n, "label": LABELS.get(n, n), "kind": KINDS.get(n, ""),
+                            "imported": n in KINDS} for n in self.images],
                 "platform": sys.platform, "importer": IMPORT.state()}
 
 
 class Importer:
     """POST /api/import: the page uploads the user's own updater; tools/thd74_import.py turns it into an image
-    (decode, check, first boot) in a background thread. Nothing is kept but what the importer writes into the
-    data folder: the uploaded copy is deleted when the import ends."""
+    (check, decode, build, first boot) in a background thread, and reports each step for GET /api/state.
+    Nothing is kept but what the importer writes into the data folder: the uploaded copy is deleted when the
+    import ends. on_done(name) runs after a successful import (the server selects and starts the image)."""
+
+    BOOT_EXPECTED = 32                                     # seconds; replaced by the last measured first boot
 
     def __init__(self):
         self.lock = threading.Lock()
-        self.running, self.log, self.result, self.error = False, [], None, ""
         self.data, self.qemu, self.on_done = None, None, None
+        self.boot_expected = self.BOOT_EXPECTED
+        self._clear()
+
+    def _clear(self):
+        self.running, self.log, self.result, self.error = False, [], None, ""
+        self.step, self.fraction, self.seconds, self.kind, self.started, self.file = None, 0.0, 0, None, 0, ""
 
     def state(self):
+        ti = thd74_import()
         with self.lock:
             return {"running": self.running, "log": self.log[-30:], "result": self.result, "error": self.error,
-                    "available": self.qemu is not None}
+                    "available": self.qemu is not None, "file": self.file,
+                    "steps": [{"key": k, "label": v} for k, v in ti.STEPS], "step": self.step,
+                    "fraction": self.fraction, "seconds": self.seconds, "boot_expected": self.boot_expected,
+                    "kind": self.kind, "elapsed": round(time.time() - self.started) if self.running else 0}
 
     def start(self, raw, filename):
         if self.qemu is None:
@@ -728,35 +756,67 @@ class Importer:
         with self.lock:
             if self.running:
                 raise RuntimeError("an import is already running")
-            self.running, self.log, self.result, self.error = True, [], None, ""
-        base = Path(self.data) if self.data else thd74_import().data_dir()
-        base.mkdir(parents=True, exist_ok=True)
-        name = re.sub(r"[^\w.-]", "_", Path(filename or "updater.exe").name)[:80] or "updater.exe"
-        tmp = Path(tempfile.mkdtemp(prefix="upload-", dir=base)) / name   # keeps the user's file name
-        tmp.write_bytes(raw)
-        threading.Thread(target=self._run, args=(tmp, name), daemon=True).start()
+            self._clear()
+            self.running, self.step, self.started = True, "check", time.time()
+        try:
+            base = Path(self.data) if self.data else thd74_import().data_dir()
+            base.mkdir(parents=True, exist_ok=True)
+            name = re.sub(r"[^\w.-]", "_", Path(filename or "updater.exe").name)[:80] or "updater.exe"
+            self.file = name
+            tmp = Path(tempfile.mkdtemp(prefix="upload-", dir=base)) / name   # keeps the user's file name
+            tmp.write_bytes(raw)
+        except OSError:
+            with self.lock:
+                self.running = False
+            raise
+        self._job = (tmp, name)
+
+    def go(self):
+        """Start the import start() prepared. Called after the answer to the upload has gone out: the decode
+        keeps the CPU busy, and the page should see its first step at once."""
+        job, self._job = getattr(self, "_job", None), None
+        if job:
+            threading.Thread(target=self._run, args=job, daemon=True).start()
 
     def _say(self, *a):
         with self.lock:
             self.log.append(" ".join(str(x) for x in a))
         log("import:", *a)
 
+    def _progress(self, step, **info):
+        with self.lock:
+            if step != self.step:
+                self.fraction, self.seconds = 0.0, 0
+            self.step = step
+            if "fraction" in info:
+                self.fraction = info["fraction"]
+            if "seconds" in info:
+                self.seconds = info["seconds"]
+            if "kind" in info:
+                self.kind = {"kind": info["kind"], "text": info["kind_text"], "label": info["label"],
+                             "name": info["name"]}
+
     def _run(self, tmp, name):
         ti = thd74_import()
+        ok = None
         try:
             self._say(f"checking {name} ({tmp.stat().st_size} bytes) ...")
             args = ti.main_args([str(tmp), "--qemu", self.qemu] + (["--data", self.data] if self.data else []))
-            d = ti.import_updater(args, log=self._say)
+            d = ti.import_updater(args, log=self._say, progress=self._progress)
             meta = json.loads((d / "image.json").read_text())
+            secs = meta.get("first_boot", {}).get("secs")
             with self.lock:
-                self.result = {"name": d.name, "label": meta.get("label")}
+                self.result = {"name": d.name, "label": meta.get("label"), "kind": meta.get("mode")}
+                if secs:
+                    self.boot_expected = int(secs)
+            ok = d.name
         except ti.Refused as e:
             with self.lock:
-                self.error = str(e)
+                self.error = str(e)[:1].upper() + str(e)[1:] + "."
             self._say("REFUSED:", e)
         except Exception as e:                                 # report anything else to the page, too
             with self.lock:
-                self.error = f"{type(e).__name__}: {e}"
+                self.error = f"The import stopped with an unexpected error ({type(e).__name__}: {e})."
             self._say("failed:", self.error)
         finally:
             tmp.unlink(missing_ok=True)
@@ -765,13 +825,17 @@ class Importer:
             except OSError:
                 pass
             if self.on_done:
-                self.on_done()
+                try:
+                    self.on_done(ok)
+                except Exception as e:                         # the image is imported; starting it failed
+                    self._say("could not start it:", e)
             with self.lock:
                 self.running = False
 
 
 def thd74_import():
-    sys.path.insert(0, str(ROOT / "tools"))
+    if str(ROOT / "tools") not in sys.path:
+        sys.path.insert(0, str(ROOT / "tools"))
     import thd74_import as ti
     return ti
 
@@ -844,6 +908,7 @@ class Handler(BaseHTTPRequestHandler):
     art = HERE / "art"
     port = 6074
     test_hooks = False
+    reload = None                                          # set when the import page is on
     protocol_version = "HTTP/1.1"
 
     def _local(self):
@@ -986,7 +1051,13 @@ class Handler(BaseHTTPRequestHandler):
                 IMPORT.start(raw, self.headers["X-Updater-Name"])
             except (RuntimeError, OSError) as e:
                 return self._json({"ok": False, "error": str(e)}, 409)
-            return self._json({"ok": True, **r.state()})
+            self.close_connection = True                       # the answer goes out whole, then the work starts
+            try:
+                self._json({"ok": True, **r.state()})
+                self.wfile.flush()
+            finally:
+                IMPORT.go()
+            return
         if self.path == "/api/mic":                            # raw s16le mono 48 kHz
             try:
                 return self._json({"ok": True, "taken": r.mic_write(raw)})
@@ -1002,6 +1073,19 @@ class Handler(BaseHTTPRequestHandler):
                 r.stop()
             elif self.path == "/api/reset":
                 r.reset_image(body["mode"])
+            elif self.path == "/api/delete":                       # an imported image: its folder and copy
+                name = body["mode"]
+                if name not in KINDS or self.reload is None:
+                    raise ValueError(f"{name!r} is not an imported image")
+                if IMPORT.running:
+                    raise RuntimeError("an import is running; delete after it")
+                ti = thd74_import()
+                r.forget_image(name)
+                try:
+                    ti.delete_image(name, IMPORT.data)
+                except ti.Refused as e:
+                    raise ValueError(str(e))
+                self.reload()
             elif self.path == "/api/key":
                 name, down = body["key"], bool(body["down"])
                 if name in ("PTT", "POWER"):
@@ -1053,12 +1137,18 @@ def find_images(a):
         images[k] = os.path.abspath(v)
     if a.image:
         return images
-    for name, label, path in thd74_import().list_images(a.data):
+    KINDS.clear()
+    base = Path(a.data) if a.data else thd74_import().data_dir()
+    for name, label, path in thd74_import().list_images(base):
         images[name] = path
         LABELS[name] = label
+        try:
+            KINDS[name] = json.loads((base / "images" / name / "image.json").read_text()).get("mode", "custom")
+        except (OSError, ValueError):
+            KINDS[name] = "custom"
     for p in sorted((ROOT / "emu/build").glob("flash.*.bin")):
         images.setdefault(p.name[len("flash."):-len(".bin")], str(p))
-    order = list(LABELS)
+    order = list(KINDS) + [k for k in LABELS if k not in KINDS]    # the importer's order: stock, frank, custom
     return dict(sorted(images.items(), key=lambda kv: (order.index(kv[0]) if kv[0] in order else 99, kv[0])))
 
 
@@ -1113,7 +1203,14 @@ def main():
             with radio.lock:
                 radio.images.clear()
                 radio.images.update(find_images(a))
-        IMPORT.on_done = reload
+
+        def imported(name):                            # select the new image and start it (a fresh copy)
+            reload()
+            if name and name in radio.images:
+                radio.reset_image(name)
+                radio.start(name)
+        IMPORT.on_done = imported
+        Handler.reload = staticmethod(reload)
     Handler.radio, Handler.art, Handler.port, Handler.test_hooks = radio, a.art, a.port, a.test_hooks
     # Windows: SO_REUSEADDR would let a second server share the port; refuse instead (the launcher probes)
     ThreadingHTTPServer.allow_reuse_address = not WINDOWS
