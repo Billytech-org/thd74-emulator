@@ -1,0 +1,18 @@
+Bring your own Kenwood updater
+==============================
+
+This installer contains NOTHING from Kenwood: no firmware, no updater, no artwork, no fonts and no manuals. The emulator runs the radio's own firmware, and that firmware comes from YOUR OWN copy of Kenwood's TH-D74 firmware updater, version V1.11 (TH-D74_V111_e.exe), which you download yourself from Kenwood's TH-D74 firmware update page, where Kenwood publishes it for owners of the radio. Kenwood's terms apply to that file.
+
+After installation the emulator asks for that file ("Import Kenwood updater" in the Start menu does the same). It is read on this computer only: the importer checks its SHA-256, decodes the firmware into a flash image in your data folder (%LOCALAPPDATA%\thd74-emulator) and boots it once. The updater itself is never run, and nothing is sent anywhere. Never share the images made from it.
+
+Not affiliated
+--------------
+Kenwood and TH-D74 are trademarks of JVCKENWOOD Corporation, used only to name the radio this
+software emulates. This project is not affiliated with, endorsed by or sponsored by JVCKENWOOD
+Corporation or Texas Instruments.
+
+Use at your own risk
+--------------------
+This is pre-release software provided "as is", without warranty of any kind (see the licence on the
+previous page). The emulator never talks to a real radio; it does not flash, read or change one.
+If you use what you learn here on a real radio, that is your decision and your risk.

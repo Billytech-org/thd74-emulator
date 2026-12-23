@@ -81,3 +81,18 @@ button { font: inherit; color: inherit; }
 
 .help { color: var(--dim); font-size: 12px; padding: 10px 18px 12px; max-width: 760px; text-align: center;
         line-height: 1.5; }
+
+/* Import page (first run, or Import... in the tool bar) */
+.import { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+          background: rgba(8, 9, 11, .9); z-index: 10; }
+.import.hidden { display: none; }
+.import-box { max-width: 620px; margin: 16px; padding: 18px 22px; background: var(--bar); border: 1px solid var(--edge);
+              border-radius: 10px; line-height: 1.45; }
+.import-box h2 { margin: 0 0 8px; color: var(--orange); font-size: 20px; }
+.import-box code { color: var(--teal); }
+.import-box .fine { color: var(--dim); font-size: 13px; }
+.import-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+.import-log { min-height: 3em; max-height: 14em; overflow: auto; margin: 12px 0 0; padding: 8px; font-size: 12px;
+              background: #0a0c0f; border: 1px solid var(--edge); border-radius: 6px; white-space: pre-wrap; }
+.import-log.bad { color: var(--red); }
+.import-log.good { color: var(--teal); }

@@ -24,7 +24,9 @@ loudspeaker would play:
   behind the radio's own volume (the DSP applies the knob) and its own speaker gate: QEMU runs with
   `-global thd74-dsp.audio-out-gate=on`, which zeroes the channel while the firmware keeps the AF amplifier
   off or muted (GPIOs AFBS = GP7[14], SPMI = GP0[0]). A closed squelch is therefore exact silence, not noise.
-* **Transport**: `qom-set /machine/dsp audio-out` names a FIFO that `panel.py` reads. A FIFO makes the DSP
+* **Transport**: `qom-set /machine/dsp audio-out` names a FIFO that `panel.py` reads (on Windows, and with
+  `--audio tcp` anywhere, `tcp:127.0.0.1:PORT`: QEMU's DSP thread connects to a listener of `panel.py` and
+  streams over the socket the same way). A FIFO makes the DSP
   stream instead of record: it writes 64-frame blocks (1.3 ms) without ever blocking, and drops a block if the
   reader is behind, so a slow browser can never stall the emulator. `GET /api/audio` sends the channel as
   chunked s16le mono 48 kHz (`?ch=1` gives the transmit modulation, `?ch=2` the Bluetooth headset output).
@@ -48,7 +50,8 @@ Chromium). At real-time speed the prebuffer stays at 60 ms.
 
 Press **Mic** (the browser asks for permission; 127.0.0.1 counts as a secure origin), then hold PTT and talk.
 An AudioWorklet cuts the microphone into 20 ms s16le blocks at 48 kHz; the page POSTs them to `/api/mic`, one
-request at a time, only while PTT is held on the page. `panel.py` writes them into a second FIFO that QEMU
+request at a time, only while PTT is held on the page. `panel.py` writes them into a second FIFO (Windows / `--audio tcp`: a second TCP connection, with 8 KB
+buffers on both ends) that QEMU
 reads as live `audio-in` (an `audio-in` FIFO is read as data arrives and plays silence while empty). The DSP
 input is McASP AXR0 slot 0, the radio's microphone during transmit. Outside transmit the same input is band A's
 FM detector, so `panel.py` takes mic audio only while PTT is down and throws away what the DSP has not read
@@ -83,6 +86,19 @@ needs only what it changes: missing `layout.json` or art files are taken from th
 (loaded after the page's styles) can restyle anything; `art/panel.js` runs after the page is built
 (`window.thd74`, `window.thd74audio`). Fonts must be files in the art folder: the page loads nothing from
 other sites. No manufacturer logos or product photos in a skin you publish.
+
+## Windows, first run, idle exit
+
+On Windows `panel.py` talks to QEMU over its stdin/stdout (`--monitor stdio`) and streams audio over TCP
+(`--audio tcp`); both work on Linux too, and `panel_test.py --panel-arg=--audio=tcp
+--panel-arg=--monitor=stdio` tests them (13/13 there as with FIFOs). With no image imported the page shows an
+**import page** (also **Import...** in the tool bar): the chosen updater is POSTed to `/api/import`
+(`application/octet-stream` with an `X-Updater-Name` header, so another site cannot send it without a CORS
+preflight) and `tools/thd74_import.py` runs on it in the server; `/api/state` reports its progress
+(`importer`). `--idle-exit SECS` (the Windows launcher passes 20) ends the server and its QEMU when no page
+has held `/api/presence` (an EventSource) open for that long. `--make-card` creates a blank 4 GiB card image
+if there is none. On Windows QEMU runs in a job object of the server, so it ends with it.
+See [INSTALL_WINDOWS.md](INSTALL_WINDOWS.md).
 
 ## Security
 

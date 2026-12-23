@@ -418,7 +418,7 @@ def store_state(flash):
 
 def find_qemu(given=None):
     for q in (given, os.environ.get("THD74_QEMU"), ROOT / "qemu-machine/qemu-src/build/qemu-system-arm",
-              ROOT / "qemu-machine/qemu-src/build/qemu-system-arm.exe"):
+              ROOT / "qemu-machine/qemu-src/build/qemu-system-arm.exe", ROOT / "qemu/qemu-system-arm.exe"):
         if q and Path(q).is_file():
             return str(q)
     return None
@@ -432,7 +432,9 @@ def first_boot(src, dst, qemu, timeout=300, settle=15, min_secs=30, log=print):
     shutil.copyfile(src, work)
     cmd = [qemu, "-M", "thd74", "-drive", f"if=pflash,format=raw,file={work}", "-display", "none",
            "-serial", "null", "-monitor", "stdio", "-no-reboot"]
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # CREATE_NO_WINDOW: no console window when run from the Windows panel (pythonw)
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     t0 = time.monotonic()
     last, since, result = None, t0, {"ok": False}
     try:
@@ -560,7 +562,7 @@ def run_first_boot(d, a, log=print):
     return True
 
 
-def main(argv=None):
+def parser():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("updater", nargs="?", help="your own TH-D74 V1.11 updater .exe (stock or FrankenVerter-patched)")
     ap.add_argument("--data", help="data folder (default: $THD74_DATA or the platform default)")
@@ -575,6 +577,16 @@ def main(argv=None):
     ap.add_argument("--first-boot", metavar="NAME", help="run the first boot of an imported image again")
     ap.add_argument("--timeout", type=int, default=300, help="first-boot limit in seconds (default 300)")
     ap.add_argument("--list", action="store_true", help="list the ready images")
+    return ap
+
+
+def main_args(argv):
+    """The options for import_updater(), as the command line would give them (the front panel's import page)."""
+    return parser().parse_args(argv)
+
+
+def main(argv=None):
+    ap = parser()
     a = ap.parse_args(argv)
     try:
         if a.list:

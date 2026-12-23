@@ -135,9 +135,12 @@ the artwork is `emu/panel/art/` and can be replaced with your own. Details, the 
 
 ## Windows
 
-The Windows installer is milestone E6. What exists now is the cross-build of `qemu-system-arm.exe` with
-the `thd74` machine, done on Linux the way QEMU's own CI builds for Windows (Fedora with the
-MinGW-w64 packages):
+**Users:** the Windows installer (`TH-D74-Emulator-Setup-VERSION.exe`) installs everything natively, no WSL
+or Python needed; see [INSTALL_WINDOWS.md](INSTALL_WINDOWS.md). This section is how it is built, on Linux.
+
+### 1. qemu-system-arm.exe (MinGW-w64 cross-build)
+
+The way QEMU's own CI builds for Windows (Fedora with the MinGW-w64 packages):
 
     docker build -f docker/win64.Dockerfile -t thd74-emu-win64 .
     docker run --rm -v "$PWD/out:/out" thd74-emu-win64 sh docker/win64-bundle.sh /out/thd74-qemu-win64
@@ -148,16 +151,47 @@ or on a Fedora machine with the packages from `docker/win64.Dockerfile` installe
     docker/win64-bundle.sh out/thd74-qemu-win64
 
 `win64-bundle.sh` copies `qemu-system-arm.exe` and every MinGW-w64 DLL it imports (followed through
-the DLLs' own imports) into one folder, meant to run on 64-bit Windows as it is (not yet tried on
-Windows; that is part of E6). The front panel
-(`emu/panel/panel.py`) and the importer are Python standard library only and run on Windows' own
-Python; pointing the panel at the Windows QEMU (`--qemu`) and packaging it all is E6. Until then the
-supported way on Windows is WSL (`emu/panel/install-wsl.sh`, `emu/panel/windows/install.ps1`).
+the DLLs' own imports) into one folder that runs on 64-bit Windows as it is.
 
-What the cross-build gives (Fedora 42, MinGW-w64 GCC 14.2, QEMU 11.1.1): `qemu-system-arm.exe` of
-27 MB (stripped; 104 MB with debug information) plus 12 DLLs of 6.9 MB together (`libglib-2.0-0`,
-`libgio-2.0-0`, `libgobject-2.0-0`, `libgmodule-2.0-0`, `libpixman-1-0`, `zlib1`, `libintl-8`,
-`iconv`, `libpcre2-8-0`, `libffi-8`, `libgcc_s_seh-1`, `libwinpthread-1`): a 33 MB folder, 5.6 MB as
-`.tar.xz`. Known limits for E6: no display window is built in (no SDL or GTK in the image; the panel
-does not need one, it reads the LCD over the monitor), and the live audio streams of the panel use
-POSIX FIFOs, which Windows does not have (on Windows `audio-out`/`audio-in` name ordinary files).
+What the cross-build gives (QEMU 11.1.1): `qemu-system-arm.exe` of 27 MB (stripped; 104 MB with debug
+information) plus 13 DLLs of 7 MB together (`libglib-2.0-0`, `libgio-2.0-0`, `libgobject-2.0-0`,
+`libgmodule-2.0-0`, `libpixman-1-0`, `zlib1`, `libintl-8`, `iconv`, `libpcre2-8-0`, `libffi-8`,
+`libgcc_s_seh-1`, `libssp-0`, `libwinpthread-1`). No display window is built in (no SDL or GTK): the panel
+reads the LCD over the monitor.
+
+On Windows the live audio streams cannot be FIFOs. `audio-out` and `audio-in` also take `tcp:HOST:PORT`
+(on every platform): the DSP thread connects to a listener there and streams over the socket without ever
+blocking, dropping 64-frame blocks while the reader is behind, as with a FIFO. The panel on Windows uses
+that, and QEMU's stdin/stdout as the monitor (`-monitor stdio`), since Python on Windows has no unix
+sockets and a TCP monitor would be open to every local program.
+
+### 2. The installer
+
+    make win64-installer        # = docker/win64-installer.sh emu/build/win64
+    make source-bundle          # = tools/source_bundle.sh emu/build/win64
+
+or in the image: `docker run --rm -v "$PWD/out:/out" thd74-emu-win64 sh docker/win64-installer.sh
+/out/win64`. `win64-installer.sh` stages:
+
+| Folder | What |
+|---|---|
+| `qemu\` | `qemu-system-arm.exe` + its DLLs, and `dsprun.exe` (cross-built, statically linked) |
+| `python\` | the official CPython embeddable package for Windows (3.14.11, downloaded and checked against the SHA-256 on python.org's release page; PSF licence) |
+| `emu\panel\` | `panel.py`, `static\`, `art\`, `windows\launch.py` (what the shortcuts run) |
+| `tools\` | `thd74_import.py`, `sd_image.py` |
+| `THIRD_PARTY\` | `README.txt` (every bundled binary, its package, version and licence), `dlls.tsv`, the licence texts of QEMU, its subprojects, each DLL's package and CPython |
+| top | `LICENSE`, `NOTICE`, `LICENSES\`, `README.md`, `SOURCE.txt` (the corresponding-source offer), `docs\INSTALL_WINDOWS.md` |
+
+then builds `TH-D74-Emulator-Setup-VERSION.exe` with NSIS 3 (`installer/windows/thd74-emulator.nsi`;
+`makensis` from the `mingw32-nsis` package on Fedora or `nsis` on Debian). It needs `rpm` to name each DLL's
+package (`RPMS=DIR` reads the package files instead of the RPM database, for a sysroot unpacked from RPMs).
+Result: a 16 MB installer, 57 MB installed.
+
+`tools/source_bundle.sh` writes `thd74-emulator-VERSION-source.tar.xz`, the complete corresponding source
+of the installer's GPL and LGPL binaries: this repository at HEAD, the QEMU release tarball (pinned SHA-256)
+and the dtc subproject QEMU's configure fetched, and the Fedora source RPMs of every bundled DLL
+(`THIRD_PARTY/dlls.tsv`). The CI job `windows-installer` builds both and checks that the installer holds
+nothing that looks like Kenwood material.
+
+The WSL route (`emu/panel/install-wsl.sh` and `emu/panel/windows/install.ps1`, Desktop shortcuts that start
+the panel in WSL) still works and is what to use for development on Windows.

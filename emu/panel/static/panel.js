@@ -134,12 +134,15 @@
     runBtn.textContent = s.phase === "off" ? "Start" : "Stop";
     const label = (s.images || []).find((i) => i.name === s.mode);
     let text;
-    if (s.phase === "off") {
+    if (s.phase === "off" && !(s.images || []).length) {
+      text = "No firmware image yet.\nImport your own Kenwood V1.11 updater (Import… above).";
+      status.textContent = "no image";
+    } else if (s.phase === "off") {
       text = s.error || "Off. Choose an image and press Start.";
       status.textContent = "off";
     } else if (s.phase === "booting") {
       const prev = s.boot_secs && s.boot_secs[s.mode];
-      text = `Booting… (about 2-3 minutes)\n${s.elapsed} s` + (prev ? `, last boot took ${prev} s` : "");
+      text = `Booting…\n${s.elapsed} s` + (prev ? `, last boot took ${prev} s` : "");
       status.textContent = `${label ? label.label : s.mode}: booting ${s.elapsed} s`;
     } else {
       const sp = s.audio && s.audio.rate ? s.audio.rate / 48000 : 1;   // DSP simulator speed
@@ -151,7 +154,52 @@
     overlay.classList.toggle("hidden", s.phase === "ready");
     if (text) overlayText.innerText = text;
     document.body.dataset.phase = s.phase;
+    importState(s);
   }
+
+  // ------------------------------------------------------------- import page
+  const imp = $("import"), impFile = $("import-file"), impGo = $("import-go"), impLog = $("import-log");
+  let impShown = false, impWasRunning = false, impDismissed = false;
+  const wantImport = new URLSearchParams(location.search).has("import");
+  function showImport(on) { impShown = on; imp.classList.toggle("hidden", !on); }
+  function importState(s) {
+    const im = s.importer;
+    if (!im) return;
+    $("import-open").hidden = !im.available;
+    if (!im.available) return;
+    if (!impShown && !impDismissed && (wantImport || !(s.images || []).length)) showImport(true);
+    if (!impShown) return;
+    impGo.disabled = im.running || !impFile.files.length;
+    impFile.disabled = im.running;
+    if (im.running || im.log.length) {
+      impLog.textContent = im.log.join("\n") + (im.running ? "\n…" : "");
+      impLog.scrollTop = impLog.scrollHeight;
+    }
+    impLog.className = "import-log" + (im.error ? " bad" : im.result ? " good" : "");
+    if (impWasRunning && !im.running && im.result) {   // done: run the new image
+      impLog.textContent += `\nReady: ${im.result.label}. Starting it…`;
+      imageSel.innerHTML = "";
+      setTimeout(() => { showImport(false); post("/api/start", { mode: im.result.name }); }, 1500);
+    }
+    impWasRunning = im.running;
+  }
+  impFile.addEventListener("change", () => { impGo.disabled = !impFile.files.length; });
+  impGo.addEventListener("click", async () => {
+    const f = impFile.files[0];
+    if (!f) return;
+    impGo.disabled = true;
+    impLog.className = "import-log";
+    impLog.textContent = `Reading ${f.name} (${f.size} bytes)…`;
+    try {
+      const r = await fetch("/api/import", { method: "POST", body: await f.arrayBuffer(),
+        headers: { "Content-Type": "application/octet-stream", "X-Updater-Name": f.name } });
+      const j = await r.json();
+      if (!j.ok) { impLog.className = "import-log bad"; impLog.textContent = j.error; }
+      else { impWasRunning = true; show(j); }
+    } catch (e) { impLog.className = "import-log bad"; impLog.textContent = String(e); }
+  });
+  $("import-open").addEventListener("click", () => { impDismissed = false; showImport(true); });
+  $("import-close").addEventListener("click", () => { impDismissed = true; showImport(false); });
 
   async function poll() {
     try { show(await (await fetch("/api/state")).json()); } catch (e) { status.textContent = "panel server not reachable"; }
@@ -236,6 +284,8 @@
   // for artwork scripts (art/panel.js) and tests; ptt_local = PTT held on this page (gates the microphone)
   window.thd74 = { press, release, post, setVol, layout, state: () => ({ ...state, ptt_local: held.has("PTT") }) };
   document.dispatchEvent(new CustomEvent("thd74:ready"));
+  // keeps a server started with --idle-exit (the Windows launcher) alive while this page is open
+  try { new EventSource("/api/presence"); } catch (e) { /* older browser: the server just stays up */ }
   poll();
   frames();
 })();

@@ -30,12 +30,22 @@ Artwork: the page draws the radio from /art/layout.json (art image, LCD position
 loads /art/theme.css and /art/panel.js from emu/panel/art/ (or --art DIR) after its own files, so a skin
 replaces or restyles the panel without touching this code. See emu/panel/art/README.md.
 
+Transports: on Linux and WSL the monitor is a unix socket and the two audio streams are FIFOs; on Windows
+(which has neither FIFOs nor AF_UNIX in Python) the monitor is QEMU's stdin/stdout (-monitor stdio: only
+this process can talk to it, no port is opened) and audio runs over TCP connections QEMU opens to listeners
+of this server on 127.0.0.1 (audio-out/audio-in tcp:127.0.0.1:PORT). --monitor and --audio pick either
+on any platform (the Linux test runs both).
+
+First run: with no image imported the page shows an import page: pick your own updater .exe, the page
+uploads it to this server (127.0.0.1 only), which runs tools/thd74_import.py on it (decode, check, first
+boot) and adds the image. --idle-exit SECS ends the server (and its QEMU) SECS seconds after the last
+page has closed (the Windows launcher uses it, so nothing keeps running in the background).
+
 Security: binds to 127.0.0.1; requests whose Host is not 127.0.0.1/localhost:PORT, or whose Origin is another
 site, are refused (a web page elsewhere must not drive the radio). --test-hooks adds /api/test (ADC and
 audio-in file), for emu/panel/panel_test.py only.
 """
 import array
-import fcntl
 import queue
 import select
 import argparse
@@ -48,6 +58,7 @@ import socket
 import subprocess
 import sys
 import threading
+import tempfile
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -68,18 +79,39 @@ LABELS = {"stock": "Stock firmware", "frank": "Frank Mode"}
 GRAB_PERIOD = 0.2
 RATE = 48000                                               # McASP frame rate of the DSP's audio
 F_SETPIPE_SZ = 1031
+WINDOWS = os.name == "nt"
+if not WINDOWS:
+    import fcntl
+# Windows: no console window for QEMU when the panel runs under pythonw
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+MAX_UPDATER = 64 << 20                                     # /api/import upload limit
+
+
+def tcp_listener():
+    """A listening TCP socket on 127.0.0.1 with a free port, for one QEMU audio connection."""
+    ls = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    ls.bind(("127.0.0.1", 0))
+    ls.listen(2)
+    return ls
 
 
 class SpeakerStream:
     """Reads the DSP's audio-out FIFO (s32le frames of 4 channels) and fans one channel out as s16le mono:
     0 = speaker (the default), 1 = transmit modulation, 2 = Bluetooth headset (emu/audio_out.py names)."""
 
-    def __init__(self, fifo):
+    def __init__(self, fifo, tcp=False):
         self.fifo = Path(fifo)
-        self.fifo.unlink(missing_ok=True)
-        os.mkfifo(self.fifo, 0o600)
-        # Reader first and non-blocking: QEMU opens its end with O_NONBLOCK, which needs a reader.
-        self.fd = os.open(self.fifo, os.O_RDONLY | os.O_NONBLOCK)
+        self.fd = self.ls = self.conn = None
+        if tcp:
+            # QEMU's DSP thread connects to us (audio-out tcp:127.0.0.1:PORT)
+            self.ls = tcp_listener()
+            self.target = "tcp:127.0.0.1:%d" % self.ls.getsockname()[1]
+        else:
+            self.fifo.unlink(missing_ok=True)
+            os.mkfifo(self.fifo, 0o600)
+            # Reader first and non-blocking: QEMU opens its end with O_NONBLOCK, which needs a reader.
+            self.fd = os.open(self.fifo, os.O_RDONLY | os.O_NONBLOCK)
+            self.target = str(self.fifo)
         self.subs, self.lock = [], threading.Lock()
         self.frames, self.t0, self.rate = 0, time.time(), 0.0
         self._rate_mark = (time.time(), 0)
@@ -96,18 +128,40 @@ class SpeakerStream:
         with self.lock:
             self.subs = [e for e in self.subs if e[0] is not q]
 
+    def _read(self, carry):
+        """The next bytes from QEMU (b"" if none yet); a new TCP connection replaces the old one."""
+        if self.ls is None:
+            r, _, _ = select.select([self.fd], [], [], 0.5)
+            return os.read(self.fd, 65536) if r else b"", carry
+        socks = [self.ls] + ([self.conn] if self.conn else [])
+        r, _, _ = select.select(socks, [], [], 0.5)
+        if self.ls in r:
+            c, _ = self.ls.accept()
+            if self.conn:
+                self.conn.close()
+            self.conn, carry = c, b""                      # a new stream starts on a frame boundary
+            return b"", carry
+        if self.conn in r:
+            data = self.conn.recv(65536)
+            if not data:                                   # QEMU closed it (audio-out reset, QEMU stopped)
+                self.conn.close()
+                self.conn = None
+            return data, carry
+        return b"", carry
+
     def _run(self):
         carry = b""
         while self.alive:
             try:
-                r, _, _ = select.select([self.fd], [], [], 0.5)
-                if not r:
-                    continue
-                data = os.read(self.fd, 65536)
+                data, carry = self._read(carry)
             except OSError:
-                break
-            if not data:                                   # writer closed (QEMU stopped or audio-out reset)
+                if not self.alive:
+                    break
                 time.sleep(0.05)
+                continue
+            if not data:                                   # writer closed (QEMU stopped or audio-out reset)
+                if self.ls is None:
+                    time.sleep(0.05)
                 continue
             data = carry + data
             n = len(data) // 16 * 16
@@ -136,18 +190,31 @@ class SpeakerStream:
 
     def close(self):
         self.alive = False
-        try:
-            os.close(self.fd)
-        except OSError:
-            pass
-        self.fifo.unlink(missing_ok=True)
+        for c in (self.conn, self.ls):
+            if c:
+                c.close()
+        if self.fd is not None:
+            try:
+                os.close(self.fd)
+            except OSError:
+                pass
+            self.fifo.unlink(missing_ok=True)
 
 
 class MicStream:
-    """The browser's microphone into the DSP's mic input: a FIFO that QEMU reads as data arrives."""
+    """The browser's microphone into the DSP's mic input: a FIFO that QEMU reads as data arrives, or (tcp) a
+    connection QEMU opens to us when audio-in is set to tcp:127.0.0.1:PORT."""
 
-    def __init__(self, fifo):
+    def __init__(self, fifo, tcp=False):
         self.fifo = Path(fifo)
+        self.fd = self.ls = self.conn = None
+        self.samples = self.dropped = 0
+        if tcp:
+            self.ls = tcp_listener()
+            self.target = "tcp:127.0.0.1:%d" % self.ls.getsockname()[1]
+            self.alive, self.carry = True, b""
+            threading.Thread(target=self._accept, daemon=True).start()
+            return
         self.fifo.unlink(missing_ok=True)
         os.mkfifo(self.fifo, 0o600)
         # Read-write keeps the FIFO open without a peer; it also lets us drain what the DSP has not taken.
@@ -156,17 +223,56 @@ class MicStream:
             fcntl.fcntl(self.fd, F_SETPIPE_SZ, 16384)       # at most ~170 ms queued in the pipe
         except OSError:
             pass
-        self.samples = self.dropped = 0
+        self.target = str(self.fifo)
+
+    def _accept(self):
+        while self.alive:
+            try:
+                c, _ = self.ls.accept()
+            except OSError:
+                break
+            c.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 8192)   # with QEMU's 8 KB: ~170 ms at most
+            c.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            c.setblocking(False)
+            old, self.conn, self.carry = self.conn, c, b""
+            if old:
+                old.close()
 
     def write(self, pcm):
-        try:
-            n = os.write(self.fd, pcm[:len(pcm) // 2 * 2])
-            self.samples += n // 2
-            self.dropped += (len(pcm) - n) // 2
-        except BlockingIOError:                            # the DSP is behind: drop, keep latency bounded
+        pcm = pcm[:len(pcm) // 2 * 2]
+        if self.ls is None:
+            try:
+                n = os.write(self.fd, pcm)
+                self.samples += n // 2
+                self.dropped += (len(pcm) - n) // 2
+            except BlockingIOError:                        # the DSP is behind: drop, keep latency bounded
+                self.dropped += len(pcm) // 2
+            return
+        conn = self.conn
+        if conn is None:                                   # QEMU has not connected yet
             self.dropped += len(pcm) // 2
+            return
+        # A stream socket may take an odd number of bytes: the sample's second byte goes first next time.
+        data, had = self.carry + pcm, len(self.carry)
+        try:
+            n = conn.send(data)
+        except (BlockingIOError, InterruptedError):        # the DSP is behind: drop, keep latency bounded
+            n = 0
+        except OSError:
+            n, had = 0, 0
+        if n < had:
+            self.carry = data[n:had]
+        else:
+            self.carry = data[n:n + 1] if (n - had) % 2 else b""
+        n = max(0, n - had)
+        self.samples += (n + 1) // 2
+        self.dropped += (len(pcm) - n) // 2
 
     def drain(self):
+        """Throw away what the DSP has not read. A FIFO is drained here; a TCP stream is closed instead
+        (Radio.button sets audio-in to "-", so QEMU drops what it holds and connects again on the next PTT)."""
+        if self.fd is None:
+            return
         try:
             while os.read(self.fd, 65536):
                 pass
@@ -174,15 +280,21 @@ class MicStream:
             pass
 
     def close(self):
-        try:
-            os.close(self.fd)
-        except OSError:
-            pass
-        self.fifo.unlink(missing_ok=True)
+        self.alive = False
+        for c in (self.conn, self.ls):
+            if c:
+                c.close()
+        if self.fd is not None:
+            try:
+                os.close(self.fd)
+            except OSError:
+                pass
+            self.fifo.unlink(missing_ok=True)
 
 
 def log(*a):
-    print(time.strftime("%H:%M:%S"), *a, file=sys.stderr, flush=True)
+    if sys.stderr is not None:                                 # pythonw without a log file has none
+        print(time.strftime("%H:%M:%S"), *a, file=sys.stderr, flush=True)
 
 
 class Monitor:
@@ -231,11 +343,112 @@ class Monitor:
         self.sock = None
 
 
+class StdioMonitor(Monitor):
+    """QEMU's monitor on its own stdin/stdout (-monitor stdio): no socket at all, so only this process can use
+    it. Used on Windows, where Python has no AF_UNIX and a TCP monitor would be open to every local program
+    (and to cross-protocol requests from web pages)."""
+
+    def __init__(self, proc):
+        super().__init__("stdio")
+        self.proc, self.q, self.pending = proc, queue.Queue(), b""
+        self.banner = False
+        threading.Thread(target=self._pump, daemon=True).start()
+
+    def _pump(self):
+        fd = self.proc.stdout.fileno()
+        while True:
+            try:
+                b = os.read(fd, 65536)
+            except OSError:
+                b = b""
+            self.q.put(b)
+            if not b:
+                return
+
+    def _read_prompt(self):
+        buf, deadline = self.pending, time.time() + 10
+        self.pending = b""
+        while not buf.rstrip().endswith(b"(qemu)"):
+            try:
+                chunk = self.q.get(timeout=max(0.01, deadline - time.time()))
+            except queue.Empty:
+                raise OSError("monitor timeout")
+            if not chunk:
+                self.q.put(b"")                                # stays closed
+                raise OSError("monitor closed")
+            buf += chunk
+        return buf
+
+    def cmd(self, c):
+        with self.lock:
+            if self.proc.poll() is not None:
+                raise OSError("monitor closed")
+            if not self.banner:
+                self._read_prompt()
+                self.banner = True
+            self.proc.stdin.write(c.encode() + b"\n")
+            self.proc.stdin.flush()
+            out = self._read_prompt().decode(errors="replace").replace("\r", "")
+            lines = [ln.split("\x1b[K")[-1] for ln in out.split("\n")]
+            return "\n".join(ln for ln in lines[1:-1] if ln.strip())
+
+    def close(self):
+        pass
+
+
+class KillOnClose:
+    """Windows: a job object that ends QEMU when this server ends, however it ends (closed, killed, crashed),
+    so no emulator is left running in the background. Elsewhere QEMU gets its own session and the server
+    stops it on exit."""
+
+    def __init__(self):
+        self.job = None
+        if not WINDOWS:
+            return
+        try:
+            import ctypes
+            from ctypes import wintypes
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+            class Basic(ctypes.Structure):
+                _fields_ = [("a", ctypes.c_int64), ("b", ctypes.c_int64), ("LimitFlags", wintypes.DWORD),
+                            ("c", ctypes.c_size_t), ("d", ctypes.c_size_t), ("e", wintypes.DWORD),
+                            ("f", ctypes.c_size_t), ("g", wintypes.DWORD), ("h", wintypes.DWORD)]
+
+            class Ext(ctypes.Structure):
+                _fields_ = [("Basic", Basic), ("Io", ctypes.c_uint64 * 6), ("p", ctypes.c_size_t),
+                            ("q", ctypes.c_size_t), ("r", ctypes.c_size_t), ("s", ctypes.c_size_t)]
+            k32.CreateJobObjectW.restype = wintypes.HANDLE
+            k32.OpenProcess.restype = wintypes.HANDLE
+            job = k32.CreateJobObjectW(None, None)
+            info = Ext()
+            info.Basic.LimitFlags = 0x2000                     # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            if job and k32.SetInformationJobObject(wintypes.HANDLE(job), 9, ctypes.byref(info), ctypes.sizeof(info)):
+                self.job, self.k32 = job, k32
+                # this server joins the job too, so every QEMU it starts (the radio, the importer's first
+                # boot) is in it from birth; the only handle is ours, and it closes when this process ends
+                k32.GetCurrentProcess.restype = wintypes.HANDLE
+                k32.AssignProcessToJobObject(wintypes.HANDLE(job), wintypes.HANDLE(k32.GetCurrentProcess()))
+        except (OSError, AttributeError, ValueError):
+            self.job = None
+
+    def add(self, pid):
+        if not self.job:
+            return
+        h = self.k32.OpenProcess(0x0101, False, pid)           # PROCESS_SET_QUOTA | PROCESS_TERMINATE
+        if h:
+            from ctypes import wintypes
+            self.k32.AssignProcessToJobObject(wintypes.HANDLE(self.job), wintypes.HANDLE(h))
+            self.k32.CloseHandle(wintypes.HANDLE(h))
+
+
 class Radio:
     """The one emulated radio this server drives."""
 
-    def __init__(self, qemu, images, run, sim, extra, card=None):
+    def __init__(self, qemu, images, run, sim, extra, card=None, monitor="unix", audio="fifo"):
         self.qemu, self.images, self.run, self.sim, self.extra = qemu, images, Path(run), sim, extra
+        self.monitor_kind, self.audio_tcp = monitor, audio == "tcp"
+        self.job = KillOnClose()
         self.card = Path(card) if card else self.run / "card.img"
         self.lock = threading.RLock()
         self.proc = self.mon = None
@@ -268,30 +481,40 @@ class Radio:
             if not flash.exists():
                 self._copy(self.images[mode], flash)
             sock = d / "mon.sock"
-            sock.unlink(missing_ok=True)
             cmd = [self.qemu, "-M", "thd74", "-drive", f"if=pflash,format=raw,file={flash}",
-                   "-display", "none", "-serial", "null", "-no-reboot",
-                   "-monitor", f"unix:{sock},server=on,wait=off"]
+                   "-display", "none", "-serial", "null", "-no-reboot"]
+            if self.monitor_kind == "stdio":
+                cmd += ["-monitor", "stdio"]
+            else:
+                sock.unlink(missing_ok=True)
+                cmd += ["-monitor", f"unix:{sock},server=on,wait=off"]
             self._close_audio()
             if self.sim:
                 cmd += ["-global", "thd74-dsp.sim=on", "-global", "thd74-dsp.audio-out-gate=on"]
-                self.speaker = SpeakerStream(d / "speaker.fifo")
-                self.mic = MicStream(d / "mic.fifo")
+                self.speaker = SpeakerStream(d / "speaker.fifo", self.audio_tcp)
+                self.mic = MicStream(d / "mic.fifo", self.audio_tcp)
             self.audio_attached, self.ain = False, ""
             if self.card.exists():                             # without a card the radio shows a mount error
                 cmd += ["-drive", f"if=sd,format=raw,file={self.card}"]
             cmd += self.extra
             logf = open(d / "qemu.log", "w")
-            self.proc = subprocess.Popen(cmd, cwd=d, stdin=subprocess.DEVNULL, stdout=logf,
-                                         stderr=subprocess.STDOUT, start_new_session=True)
+            stdio = self.monitor_kind == "stdio"
+            self.proc = subprocess.Popen(cmd, cwd=d, stdin=subprocess.PIPE if stdio else subprocess.DEVNULL,
+                                         stdout=subprocess.PIPE if stdio else logf, stderr=logf,
+                                         start_new_session=not WINDOWS, creationflags=NO_WINDOW)
+            logf.close()
+            self.job.add(self.proc.pid)
             (d / "qemu.pid").write_text(str(self.proc.pid))
             self.mode = mode                                   # the grabber reads it if QEMU exits at once
             log(f"started {mode} qemu pid {self.proc.pid}")
-            for _ in range(100):
-                if sock.exists():
-                    break
-                time.sleep(0.1)
-            self.mon = Monitor(sock)
+            if stdio:
+                self.mon = StdioMonitor(self.proc)
+            else:
+                for _ in range(100):
+                    if sock.exists():
+                        break
+                    time.sleep(0.1)
+                self.mon = Monitor(sock)
             self.mode, self.started, self.ready_at = mode, time.time(), None
             self.gpio = GPIO_IDLE
             self.boot = BootWatch()
@@ -332,7 +555,7 @@ class Radio:
             try:
                 p.wait(5)
             except subprocess.TimeoutExpired:
-                os.kill(p.pid, signal.SIGKILL)                 # our own QEMU only
+                p.kill()                                       # our own QEMU only (by its handle)
                 p.wait(5)
             if self.mon:
                 self.mon.close()
@@ -351,7 +574,7 @@ class Radio:
     def _attach_audio(self):
         """audio-out needs the DSP simulator's core, which exists once the ARM has released the DSP."""
         try:
-            out = self.hmp(f"qom-set /machine/dsp audio-out {self.speaker.fifo}")
+            out = self.hmp(f"qom-set /machine/dsp audio-out {self.speaker.target}")
         except (OSError, RuntimeError):
             return
         if not out.strip():
@@ -370,7 +593,7 @@ class Radio:
         FM detector, so stray mic audio would play as a received signal."""
         if not self.mic or not self.ptt:
             return False
-        self.set_audio_in(str(self.mic.fifo))
+        self.set_audio_in(self.mic.target)
         self.mic.write(pcm)
         return True
 
@@ -401,6 +624,8 @@ class Radio:
                 self.ptt = down
                 if not down and self.mic:
                     self.mic.drain()                       # what the DSP has not taken is dropped
+                    if self.audio_tcp and self.ain == self.mic.target:
+                        self.set_audio_in("")              # QEMU drops its buffer; reconnects on the next PTT
 
     def volume(self, value):
         self.hmp(f"qom-set /machine/adc ch3 {max(0, min(255, int(value)))}")
@@ -409,7 +634,10 @@ class Radio:
     def _grab(self):
         d = self.run / self.mode
         ppm = d / "lcd.ppm"
-        ppm.unlink(missing_ok=True)
+        try:
+            ppm.unlink(missing_ok=True)
+        except OSError:                                        # Windows: still open for a moment
+            pass
         self.hmp("screendump lcd.ppm")                         # relative: QEMU's cwd is the run directory
         need = LCD_W * LCD_H * 3
         for _ in range(40):
@@ -475,7 +703,111 @@ class Radio:
                 "audio": {"streaming": bool(run and self.audio_attached), "rate": round(self.speaker.rate)
                           if run and self.speaker else 0,
                           "mic_samples": self.mic.samples if run and self.mic else 0},
-                "images": [{"name": n, "label": LABELS.get(n, n)} for n in self.images]}
+                "images": [{"name": n, "label": LABELS.get(n, n)} for n in self.images],
+                "platform": sys.platform, "importer": IMPORT.state()}
+
+
+class Importer:
+    """POST /api/import: the page uploads the user's own updater; tools/thd74_import.py turns it into an image
+    (decode, check, first boot) in a background thread. Nothing is kept but what the importer writes into the
+    data folder: the uploaded copy is deleted when the import ends."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.running, self.log, self.result, self.error = False, [], None, ""
+        self.data, self.qemu, self.on_done = None, None, None
+
+    def state(self):
+        with self.lock:
+            return {"running": self.running, "log": self.log[-30:], "result": self.result, "error": self.error,
+                    "available": self.qemu is not None}
+
+    def start(self, raw, filename):
+        if self.qemu is None:
+            raise RuntimeError("importing is not available (no data folder or QEMU)")
+        with self.lock:
+            if self.running:
+                raise RuntimeError("an import is already running")
+            self.running, self.log, self.result, self.error = True, [], None, ""
+        base = Path(self.data) if self.data else thd74_import().data_dir()
+        base.mkdir(parents=True, exist_ok=True)
+        name = re.sub(r"[^\w.-]", "_", Path(filename or "updater.exe").name)[:80] or "updater.exe"
+        tmp = Path(tempfile.mkdtemp(prefix="upload-", dir=base)) / name   # keeps the user's file name
+        tmp.write_bytes(raw)
+        threading.Thread(target=self._run, args=(tmp, name), daemon=True).start()
+
+    def _say(self, *a):
+        with self.lock:
+            self.log.append(" ".join(str(x) for x in a))
+        log("import:", *a)
+
+    def _run(self, tmp, name):
+        ti = thd74_import()
+        try:
+            self._say(f"checking {name} ({tmp.stat().st_size} bytes) ...")
+            args = ti.main_args([str(tmp), "--qemu", self.qemu] + (["--data", self.data] if self.data else []))
+            d = ti.import_updater(args, log=self._say)
+            meta = json.loads((d / "image.json").read_text())
+            with self.lock:
+                self.result = {"name": d.name, "label": meta.get("label")}
+        except ti.Refused as e:
+            with self.lock:
+                self.error = str(e)
+            self._say("REFUSED:", e)
+        except Exception as e:                                 # report anything else to the page, too
+            with self.lock:
+                self.error = f"{type(e).__name__}: {e}"
+            self._say("failed:", self.error)
+        finally:
+            tmp.unlink(missing_ok=True)
+            try:
+                tmp.parent.rmdir()
+            except OSError:
+                pass
+            if self.on_done:
+                self.on_done()
+            with self.lock:
+                self.running = False
+
+
+def thd74_import():
+    sys.path.insert(0, str(ROOT / "tools"))
+    import thd74_import as ti
+    return ti
+
+
+IMPORT = Importer()
+
+
+class Presence:
+    """--idle-exit: the page holds GET /api/presence open; when the last one closes and none comes back within
+    the grace time, the server stops its QEMU and exits."""
+
+    def __init__(self):
+        self.lock, self.open, self.since, self.seen = threading.Lock(), 0, time.time(), False
+
+    def enter(self):
+        with self.lock:
+            self.open += 1
+            self.seen = True
+
+    def leave(self):
+        with self.lock:
+            self.open -= 1
+            self.since = time.time()
+
+    def watch(self, radio, grace, first=120):
+        while True:
+            time.sleep(1)
+            with self.lock:
+                idle = self.open == 0 and time.time() - self.since > (grace if self.seen else first)
+            if idle and not IMPORT.state()["running"]:
+                log(f"no page open for {grace} s: stopping")
+                radio.stop()
+                os._exit(0)
+
+
+PRESENCE = Presence()
 
 
 class BootWatch:
@@ -591,6 +923,24 @@ class Handler(BaseHTTPRequestHandler):
             sp.unsubscribe(q)
             self.close_connection = True
 
+    def _presence(self):
+        """Held open by the page (an EventSource) for --idle-exit; a comment line every 5 s finds a closed page."""
+        PRESENCE.enter()
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            while True:
+                self.wfile.write(b": alive\n\n")
+                self.wfile.flush()
+                time.sleep(5)
+        except OSError:
+            pass
+        finally:
+            PRESENCE.leave()
+            self.close_connection = True
+
     def do_GET(self):
         path, _, query = self.path.partition("?")
         r = self.radio
@@ -598,6 +948,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(403, b"forbidden", "text/plain")
         if path == "/api/audio":
             return self._audio(query)
+        if path == "/api/presence":
+            return self._presence()
         if path == "/":
             return self._file(self.static, "index.html")
         if path.startswith("/static/"):
@@ -620,9 +972,21 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         r = self.radio
         n = int(self.headers.get("Content-Length") or 0)
+        if n > MAX_UPDATER:
+            self.close_connection = True
+            return self._send(413, b"too large", "text/plain")
         raw = self.rfile.read(n)
         if not self._local():
             return self._send(403, b"forbidden", "text/plain")
+        if self.path == "/api/import":                         # the user's own updater, as raw bytes
+            # a custom header: a page elsewhere could not send it without a CORS preflight (never answered)
+            if "X-Updater-Name" not in self.headers:
+                return self._send(400, b"X-Updater-Name missing", "text/plain")
+            try:
+                IMPORT.start(raw, self.headers["X-Updater-Name"])
+            except (RuntimeError, OSError) as e:
+                return self._json({"ok": False, "error": str(e)}, 409)
+            return self._json({"ok": True, **r.state()})
         if self.path == "/api/mic":                            # raw s16le mono 48 kHz
             try:
                 return self._json({"ok": True, "taken": r.mic_write(raw)})
@@ -666,55 +1030,111 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"ok": True, **r.state()})
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--port", type=int, default=int(os.environ.get("THD74_PANEL_PORT", 6074)))
-    ap.add_argument("--qemu", default=os.environ.get("THD74_QEMU",
-                                                     str(ROOT / "qemu-machine/qemu-src/build/qemu-system-arm")))
-    ap.add_argument("--image", action="append", default=[], metavar="NAME=PATH")
-    ap.add_argument("--data", help="the importer's data folder (default: $THD74_DATA or the platform default)")
-    ap.add_argument("--run", default=os.environ.get("THD74_PANEL_RUN",
-                                                    os.path.expanduser("~/.local/state/thd74-panel")))
-    ap.add_argument("--art", type=Path, default=HERE / "art")
-    ap.add_argument("--card", help="microSD card image (raw FAT32, power-of-2 size; default RUN/card.img if it "
-                    "exists). One card for all images, like a real card moved between firmwares.")
-    ap.add_argument("--no-sim", action="store_true", help="use the DSP stand-in instead of the C674x simulator")
-    ap.add_argument("--start", metavar="NAME", help="start this image right away")
-    ap.add_argument("--test-hooks", action="store_true", help="enable /api/test (ADC, audio-in file) for tests")
-    ap.add_argument("qemu_args", nargs="*", help="extra QEMU arguments (after --)")
-    a = ap.parse_args()
+def default_qemu():
+    """The installed Windows layout (qemu/ next to emu/), then the source build."""
+    for q in (ROOT / "qemu/qemu-system-arm.exe", ROOT / "qemu-machine/qemu-src/build/qemu-system-arm",
+              ROOT / "qemu-machine/qemu-src/build-x86_64-w64-mingw32/qemu-system-arm.exe"):
+        if q.is_file():
+            return str(q)
+    return str(ROOT / "qemu-machine/qemu-src/build/qemu-system-arm")
+
+
+def default_run(data):
+    if WINDOWS:                                                # everything in one folder under %LOCALAPPDATA%
+        return str((Path(data) if data else thd74_import().data_dir()) / "run")
+    return os.path.expanduser("~/.local/state/thd74-panel")
+
+
+def find_images(a):
+    """{name: path} from --image, else the importer's data folder and emu/build/flash.<name>.bin."""
     images = {}
     for spec in a.image:
         k, v = spec.split("=", 1)
         images[k] = os.path.abspath(v)
-    if not images:
-        sys.path.insert(0, str(ROOT / "tools"))
-        import thd74_import
-        for name, label, path in thd74_import.list_images(a.data):
-            images[name] = path
-            LABELS[name] = label
-        for p in sorted((ROOT / "emu/build").glob("flash.*.bin")):
-            images.setdefault(p.name[len("flash."):-len(".bin")], str(p))
-        order = list(LABELS)
-        images = dict(sorted(images.items(), key=lambda kv: (order.index(kv[0]) if kv[0] in order else 99, kv[0])))
-    if not images:
-        sys.exit("panel.py: no flash image. Import your own updater first: tools/thd74_import.py UPDATER.exe "
-                 "(see README), or give --image NAME=PATH")
+    if a.image:
+        return images
+    for name, label, path in thd74_import().list_images(a.data):
+        images[name] = path
+        LABELS[name] = label
+    for p in sorted((ROOT / "emu/build").glob("flash.*.bin")):
+        images.setdefault(p.name[len("flash."):-len(".bin")], str(p))
+    order = list(LABELS)
+    return dict(sorted(images.items(), key=lambda kv: (order.index(kv[0]) if kv[0] in order else 99, kv[0])))
+
+
+def make_card(path):
+    """A blank 4 GiB FAT32 microSD card image (sparse), so the radio boots without the mount-error popup."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import sd_image
+    sd_image.make_image(Path(path), 4 << 30)
+    log(f"made a blank microSD card image {path}")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--port", type=int, default=int(os.environ.get("THD74_PANEL_PORT", 6074)))
+    ap.add_argument("--qemu", default=os.environ.get("THD74_QEMU") or default_qemu())
+    ap.add_argument("--image", action="append", default=[], metavar="NAME=PATH")
+    ap.add_argument("--data", help="the importer's data folder (default: $THD74_DATA or the platform default)")
+    ap.add_argument("--run", default=os.environ.get("THD74_PANEL_RUN"),
+                    help="working copies, card, logs (default ~/.local/state/thd74-panel; Windows: DATA\\run)")
+    ap.add_argument("--art", type=Path, default=HERE / "art")
+    ap.add_argument("--card", help="microSD card image (raw FAT32, power-of-2 size; default RUN/card.img if it "
+                    "exists). One card for all images, like a real card moved between firmwares.")
+    ap.add_argument("--make-card", action="store_true", help="create a blank 4 GiB card image at RUN/card.img "
+                    "if there is none (the Windows launcher does)")
+    ap.add_argument("--no-sim", action="store_true", help="use the DSP stand-in instead of the C674x simulator")
+    ap.add_argument("--start", metavar="NAME", help="start this image right away")
+    ap.add_argument("--monitor", choices=("unix", "stdio"), default="stdio" if WINDOWS else "unix",
+                    help="QEMU monitor transport (default: unix socket; Windows: stdio)")
+    ap.add_argument("--audio", choices=("fifo", "tcp"), default="tcp" if WINDOWS else "fifo",
+                    help="live audio transport (default: FIFOs; Windows: TCP on 127.0.0.1)")
+    ap.add_argument("--no-import", action="store_true", help="no import page (/api/import)")
+    ap.add_argument("--idle-exit", type=float, default=0, metavar="SECS",
+                    help="exit (stopping QEMU) SECS seconds after the last page closed")
+    ap.add_argument("--test-hooks", action="store_true", help="enable /api/test (ADC, audio-in file) for tests")
+    ap.add_argument("qemu_args", nargs="*", help="extra QEMU arguments (after --)")
+    a = ap.parse_args()
+    a.run = a.run or default_run(a.data)
+    images = find_images(a)
     if not os.access(a.qemu, os.X_OK):
         sys.exit(f"panel.py: {a.qemu} not found; build it with qemu-machine/setup.sh")
-    radio = Radio(a.qemu, images, a.run, not a.no_sim, a.qemu_args, a.card)
+    if not images and (a.no_import or a.image):
+        sys.exit("panel.py: no flash image. Import your own updater first: tools/thd74_import.py UPDATER.exe "
+                 "(see README), or give --image NAME=PATH")
+    radio = Radio(a.qemu, images, a.run, not a.no_sim, a.qemu_args, a.card, a.monitor, a.audio)
+    if a.make_card and not radio.card.exists():
+        radio.card.parent.mkdir(parents=True, exist_ok=True)
+        make_card(radio.card)
+    if not a.no_import and not a.image:
+        IMPORT.data, IMPORT.qemu = a.data, a.qemu
+
+        def reload():
+            with radio.lock:
+                radio.images.clear()
+                radio.images.update(find_images(a))
+        IMPORT.on_done = reload
     Handler.radio, Handler.art, Handler.port, Handler.test_hooks = radio, a.art, a.port, a.test_hooks
+    # Windows: SO_REUSEADDR would let a second server share the port; refuse instead (the launcher probes)
+    ThreadingHTTPServer.allow_reuse_address = not WINDOWS
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     srv.daemon_threads = True
+
+    def quiet_errors(request, address):                    # a page that closed mid-request is no error
+        if not isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            ThreadingHTTPServer.handle_error(srv, request, address)
+    srv.handle_error = quiet_errors
 
     def bye(*_):
         radio.stop()
         os._exit(0)
     signal.signal(signal.SIGTERM, bye)
     signal.signal(signal.SIGINT, bye)
+    if a.idle_exit:
+        threading.Thread(target=PRESENCE.watch, args=(radio, a.idle_exit), daemon=True).start()
     if a.start:
         radio.start(a.start)
-    log(f"TH-D74 panel on http://127.0.0.1:{a.port}/ images: {', '.join(images)}")
+    log(f"TH-D74 panel on http://127.0.0.1:{a.port}/ images: {', '.join(images) or '(none yet: import page)'}")
     srv.serve_forever()
 
 

@@ -3,7 +3,7 @@
 """Headless-Chromium test of the front panel: art, keys, PTT, sound out (WebAudio), microphone in.
 
     emu/panel/panel_test.py --image stock=PATH/flash.bin [--qemu PATH] [--port 6175] [--card CARD.img]
-                            [--shots DIR] [--chromium /usr/bin/chromium]
+                            [--shots DIR] [--chromium /usr/bin/chromium] [--panel-arg=--audio=tcp ...]
 
 Starts its own panel.py (--test-hooks) and QEMU in a temporary run directory, drives the page in Chromium
 (Playwright) and checks:
@@ -183,6 +183,9 @@ def main():
     ap.add_argument("--shots", help="save screenshots here")
     ap.add_argument("--chromium", default=shutil.which("chromium") or "/usr/bin/chromium")
     ap.add_argument("--keep", action="store_true", help="keep the temporary directory")
+    ap.add_argument("--panel-arg", action="append", default=[], metavar="ARG",
+                    help="extra panel.py argument, e.g. --panel-arg=--audio=tcp --panel-arg=--monitor=stdio "
+                         "(the Windows transports)")
     a = ap.parse_args()
     from playwright.sync_api import sync_playwright
 
@@ -200,7 +203,7 @@ def main():
         w.writeframes(melody(4, 0.05).tobytes())       # a speaking level: louder hits the TX limiter
     log = open(tmp / "panel.log", "w")
     srv = subprocess.Popen([sys.executable, str(HERE / "panel.py"), "--port", str(a.port), "--qemu", a.qemu,
-                            "--image", f"{name}={img}", "--run", str(tmp), "--test-hooks", "--start", name],
+                            "--image", f"{name}={img}", "--run", str(tmp), "--test-hooks", "--start", name] + a.panel_arg,
                            stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     P = Panel(a.port)
     shots = Path(a.shots) if a.shots else None

@@ -69,3 +69,38 @@ jobs:
           name: thd74-qemu-win64
           path: out/thd74-qemu-win64
           retention-days: 14
+
+  windows-installer:
+    name: Windows installer (NSIS) and its corresponding source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: docker build (Fedora 42 MinGW-w64 cross-build of qemu-system-arm.exe)
+        run: docker build -f docker/win64.Dockerfile --build-arg JOBS=4 -t thd74-emu-win64 .
+      - name: Installer (QEMU + DLLs, dsprun.exe, CPython embeddable package pinned by SHA-256, panel, importer)
+        run: |
+          mkdir -p out
+          docker run --rm -e VERSION=0.1.0 -e COMMIT="$GITHUB_SHA" -v "$PWD/out:/out" thd74-emu-win64 \
+            sh docker/win64-installer.sh /out/win64
+      - name: Corresponding source (repository, QEMU tarball + dtc, Fedora source RPMs of the DLLs)
+        run: |
+          # the checkout (with .git, which the image leaves out) is mounted for git archive; the image
+          # has the dtc subproject QEMU's configure fetched
+          docker run --rm -e VERSION=0.1.0 -e QEMU_SRC=/src/qemu-machine/qemu-src -v "$PWD:/repo" \
+            -v "$PWD/out:/out" thd74-emu-win64 \
+            sh -c 'git config --global --add safe.directory /repo && sh /repo/tools/source_bundle.sh /out/win64'
+      - name: No Kenwood material in the installer
+        run: |
+          sudo apt-get install -y --no-install-recommends p7zip-full
+          7z l out/win64/TH-D74-Emulator-Setup-0.1.0.exe > out/win64/contents.txt
+          ! grep -Ei 'TH-D74_V1|\.(bin|d74|chm)$' out/win64/contents.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thd74-emulator-windows
+          path: |
+            out/win64/TH-D74-Emulator-Setup-*.exe
+            out/win64/thd74-emulator-*-source.tar.xz
+            out/win64/stage/THIRD_PARTY/README.txt
+            out/win64/stage/SOURCE.txt
+          retention-days: 30

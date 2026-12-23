@@ -8,7 +8,8 @@ SPDX-License-Identifier line that says which one applies to it.
    Everything not listed below: the host tools in emu/ (run_qemu.sh, hmp_run.py,
    hmp_session.py, qmp_shot.py), the C674x test programs, the opcode table and its
    generator and the TI dis6x helper scripts in emu/c6x/ (*.py, *.sh, isa/, tests/), tools/,
-   the build files (Makefile, docker/, qemu-machine/setup.sh), the documentation and the CI
+   the build files (Makefile, docker/, qemu-machine/setup.sh), the Windows installer script
+   (installer/windows/) and launcher (emu/panel/windows/), the documentation and the CI
    configuration.
 
 2. GPL-2.0-or-later (LICENSES/GPL-2.0-or-later.txt)
@@ -34,6 +35,31 @@ QEMU
    above and adds the machine files. A qemu-system-arm binary built this way is a
    combined work under the GPL version 2; if you distribute such a binary you must
    offer its complete corresponding source (QEMU v11.1.1, these patches and these files).
+
+Windows installer (binaries)
+   The Windows installer built by docker/win64-installer.sh (TH-D74-Emulator-Setup-*.exe)
+   distributes binaries under these licences, each listed with its exact version in the
+   installation's THIRD_PARTY\README.txt (and THIRD_PARTY\dlls.tsv), with the licence texts:
+   * qemu\qemu-system-arm.exe - QEMU v11.1.1 (commit c3d48b7d1e89604920e5b81b91140c2ad39a1943)
+     with this project's machine and patches: GPL-2.0 as a whole (QEMU's COPYING/LICENSE; the
+     machine files GPL-2.0-or-later, the flash patch LGPL-2.1-or-later). Built in: libfdt (dtc,
+     GPL-2.0-or-later OR BSD-2-Clause), Berkeley SoftFloat 3 (BSD-3-Clause).
+   * qemu\dsprun.exe - this project's DSP simulator, GPL-2.0-or-later, statically linked with
+     the MinGW-w64 runtime (ZPL-2.1, MIT, BSD-3-Clause, public domain) and libgcc (GPL-3.0-or-
+     later WITH GCC-exception-3.1).
+   * the MinGW-w64 DLLs next to QEMU (Fedora 42 mingw64 packages): GLib (libglib, libgio,
+     libgobject, libgmodule: LGPL-2.1-or-later), libintl (gettext: LGPL-2.1-or-later), pixman
+     (MIT), zlib (Zlib), PCRE2 (BSD-3-Clause), libffi (MIT), win-iconv (public domain),
+     winpthreads (MIT and BSD-3-Clause), libgcc_s_seh and libssp (GCC runtime library,
+     GPL-3.0-or-later WITH GCC-exception-3.1). They are separate DLLs: you may replace them with
+     your own builds of the same libraries (LGPL-2.1 section 6(b)).
+   * python\ - the official CPython 3.14.11 embeddable package for Windows from python.org
+     (SHA-256 pinned in docker/win64-installer.sh): PSF License Agreement (PSF-2.0); its
+     LICENSE.txt, copied to THIRD_PARTY\python\, covers the libraries it bundles.
+   Corresponding source (GPL-2.0 section 3, LGPL-2.1 section 6): the installation's SOURCE.txt
+   names it exactly; tools/source_bundle.sh builds it in one file (this repository, the QEMU
+   release tarball and the dtc subproject, the Fedora source RPMs of the DLLs), and each
+   release carries that file next to the installer.
 
 Not included: Kenwood material
    This repository contains no firmware, updater, image, font, manual or other material

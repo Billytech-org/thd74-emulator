@@ -16,6 +16,7 @@
   <select id="image" title="Flash image"></select>
   <button id="run" class="tool">Start</button>
   <button id="reset" class="tool" title="Discard this image's saved settings and start again from the original image">Fresh copy</button>
+  <button id="import-open" class="tool" title="Import your own Kenwood updater (.exe)">Import&hellip;</button>
   <span class="sep"></span>
   <button id="sound" class="tool" title="Play the radio's speaker here (browsers need a click to start sound)">Sound</button>
   <button id="mute" class="tool" title="Mute this page (the radio's own volume is the knob)" disabled>Mute</button>
@@ -26,6 +27,24 @@
 </header>
 
 <main id="radio" class="radio" aria-label="Radio"></main>
+
+<section id="import" class="import hidden" aria-label="Import your Kenwood updater">
+  <div class="import-box">
+    <h2>Import your Kenwood updater</h2>
+    <p>The emulator runs the radio's own firmware, and it comes from <b>your own copy</b> of Kenwood's TH-D74
+      firmware updater, version <b>V1.11</b> (<code>TH-D74_V111_e.exe</code>), which Kenwood publishes for owners
+      of the radio. This program contains nothing from Kenwood and never downloads anything.</p>
+    <p>Pick the file below. It is read on this computer only: the importer checks it, decodes the firmware into a
+      flash image in your data folder and boots it once (about half a minute). The updater itself is never run.</p>
+    <p class="fine">Not affiliated with, endorsed by or sponsored by JVCKENWOOD Corporation. Use at your own risk.</p>
+    <div class="import-row">
+      <input id="import-file" type="file" accept=".exe">
+      <button id="import-go" class="tool" disabled>Import</button>
+      <button id="import-close" class="tool">Close</button>
+    </div>
+    <pre id="import-log" class="import-log"></pre>
+  </div>
+</section>
 
 <footer class="help">
   Keys: 0-9 * # &middot; arrows &middot; Enter = ENT &middot; M / Esc = MENU &middot; B = A/B &middot; F &middot;

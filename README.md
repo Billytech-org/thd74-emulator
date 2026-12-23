@@ -9,8 +9,16 @@ browser front panel (speaker out, microphone in).
 > **Status: pre-release.** This repository is being prepared for publication. The QEMU machine and the
 > DSP simulator are complete enough to boot and operate stock firmware, the importer turns your own
 > firmware updater into a flash image, the front panel (`emu/panel/`, a local web page: live LCD, keys,
-> PTT, sound, microphone, our own artwork) is a first version, and only a Linux (or WSL) build is
-> documented. Expect interfaces to change.
+> PTT, sound, microphone, our own artwork) is a first version. It builds on Linux (and WSL), and a
+> native Windows installer is built on Linux too ([docs/INSTALL_WINDOWS.md](docs/INSTALL_WINDOWS.md)).
+> Expect interfaces to change.
+
+## Windows
+
+Download `TH-D74-Emulator-Setup-VERSION.exe`, run it (per-user, no administrator rights, no WSL, no Python
+to install), then open **TH-D74 Emulator** from the Start menu: it asks for your own Kenwood V1.11
+updater, imports it and boots the radio in an Edge window. Details, the installer's pages and uninstalling:
+[docs/INSTALL_WINDOWS.md](docs/INSTALL_WINDOWS.md).
 
 ## Getting your Kenwood updater
 
@@ -79,8 +87,9 @@ Never commit the updater, or anything made from it, to this repository. `.gitign
 | `emu/` | run and drive the machine: `run_qemu.sh`, `hmp_run.py` (timed monitor scripts), `hmp_session.py` (a background session: keys, screenshots), `qmp_shot.py` |
 | `emu/panel/` | the front panel: a local web server (`panel.py`) with a live LCD, keypad, PTT, the radio's speaker in the browser (WebAudio) and your microphone on PTT, drawn on our own front-panel art (`art/`, replaceable); a headless-Chromium test; a systemd user unit; Windows shortcuts for WSL. See [docs/PANEL.md](docs/PANEL.md) |
 | `emu/c6x/` | stand-alone C674x simulator (`dsprun`, `c6xrun`, `c6xdis`), our own C674x opcode table (`isa/c674x_opcodes.txt`, from TI's public instruction set guide) and its generator `gen_isa.py`, and optional cross-checks against your own TI tools |
-| `Makefile`, `docker/` | `make build`, `make test`, `make panel`, `make win64`; Dockerfiles for the Linux build and the Windows cross-build. See [docs/BUILD.md](docs/BUILD.md) |
-| `tools/` | `thd74_import.py` (your updater -> flash image, first boot), `gen_tables.sh` (C674x decode tables from our own opcode table), `dsp_elf.py`, `release_check.sh` |
+| `Makefile`, `docker/` | `make build`, `make test`, `make panel`, `make win64`, `make win64-installer`; Dockerfiles for the Linux build and the Windows cross-build, the Windows bundle and installer scripts. See [docs/BUILD.md](docs/BUILD.md) |
+| `installer/windows/` | the NSIS script of the Windows installer and its "bring your own updater" page |
+| `tools/` | `thd74_import.py` (your updater -> flash image, first boot), `sd_image.py` (a blank or filled microSD card image), `gen_tables.sh` (C674x decode tables from our own opcode table), `dsp_elf.py`, `source_bundle.sh` (the Windows installer's corresponding source), `release_check.sh` |
 | `tests/` | host tests of the importer on synthetic updaters (`python3 tests/test_import.py`; no vendor files) |
 
 See [docs/BUILD.md](docs/BUILD.md) to build it and [RELEASE_MANIFEST.md](RELEASE_MANIFEST.md) for what is
@@ -92,7 +101,9 @@ in this repository and what is deliberately not.
 * The QEMU machine model and the C674x/DSP code (`qemu-machine/src/`, `emu/c6x/*.c`) and the QEMU build
   patch: **GPL-2.0-or-later**, because they compile into QEMU. The flash patch keeps QEMU's
   **LGPL-2.1-or-later** for the file it changes.
-* QEMU itself (GPL-2.0) is fetched by the build, not included.
+* QEMU itself (GPL-2.0) is fetched by the build, not included in this repository. The Windows installer
+  does include binaries (QEMU, MinGW-w64 DLLs, CPython); it lists each with its licence in
+  `THIRD_PARTY\README.txt` and offers their complete source in `SOURCE.txt` (see [NOTICE](NOTICE)).
 
 Every source file carries an SPDX tag; [NOTICE](NOTICE) has the details.
 

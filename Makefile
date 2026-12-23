@@ -8,6 +8,10 @@
 #   make panel      start the browser front panel (http://127.0.0.1:6074/)
 #   make win64      cross-build qemu-system-arm.exe for Windows (needs a MinGW-w64 toolchain
 #                   with glib and pixman, see docs/BUILD.md)
+#   make win64-installer   the Windows installer emu/build/win64/TH-D74-Emulator-Setup-VERSION.exe
+#                   (after make win64; needs makensis, unzip, rpm; downloads the CPython embeddable
+#                   package, pinned by SHA-256), see docs/INSTALL_WINDOWS.md
+#   make source-bundle     the installer's corresponding source in one .tar.xz (after win64-installer)
 #   make tables     regenerate qemu-machine/src/c674x_dec32.h and c674x_mn.h from
 #                   emu/c6x/isa/c674x_opcodes.txt
 #   make clean      remove emu/build (the QEMU tree stays; rm -rf qemu-machine/qemu-src for that)
@@ -26,7 +30,8 @@ C6X_DEPS := $(wildcard $(SRC)/c674x* $(SRC)/c6x_dsp*)
 
 export QEMU_SRC JOBS QEMU_FROM
 
-.PHONY: all build qemu dsp test test-tables test-import test-qemu test-dsp panel win64 tables clean
+.PHONY: all build qemu dsp test test-tables test-import test-qemu test-dsp panel win64 win64-installer \
+        source-bundle tables clean
 
 all: build
 
@@ -76,6 +81,14 @@ panel: qemu
 
 win64:
 	QEMU_CROSS=x86_64-w64-mingw32- qemu-machine/setup.sh
+
+VERSION ?= 0.1.0
+export VERSION
+win64-installer:
+	sh docker/win64-installer.sh emu/build/win64
+
+source-bundle:
+	sh tools/source_bundle.sh emu/build/win64
 
 tables:
 	$(PYTHON) emu/c6x/gen_isa.py

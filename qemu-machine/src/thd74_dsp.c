@@ -78,6 +78,13 @@
  * must already have a reader, writes never block, and blocks of 64 frames are
  * dropped while the reader is behind. Likewise an audio-in FIFO is read as data
  * arrives (a live microphone) and plays silence while it is empty.
+ * FILE = tcp:HOST:PORT (an IPv4 address, e.g. tcp:127.0.0.1:50123) streams the
+ * same way over a TCP connection the DSP opens to a listener that must already be
+ * there: the portable transport, and the only one on Windows, which has no FIFOs.
+ * A block the socket cannot take whole is finished before the next one is sent,
+ * so the 16-byte frames stay aligned; while it is still pending, new blocks are
+ * dropped. audio-in over TCP keeps a small receive buffer (~85 ms) so a live
+ * microphone cannot queue up latency.
  * -global thd74-dsp.audio-out-gate=on zeroes channel 0 (the speaker) while the
  * radio's speaker gate (AFBS/SPMI GPIOs, thd74.c gpio_speaker) is shut, so a
  * recording holds what the loudspeaker would play.
@@ -120,8 +127,9 @@
 #include "c6x_dsp.h"
 
 /*
- * Live audio streams (emu/panel) are POSIX FIFOs. Windows has none: there audio-out and
- * audio-in name ordinary files (record, play back); a stream transport for Windows is E6.
+ * Live audio streams (emu/panel): a POSIX FIFO, or (everywhere, and the only way on
+ * Windows) a TCP connection named tcp:HOST:PORT. Windows has no FIFOs; there a path that
+ * is not tcp: names an ordinary file (record, play back).
  */
 #ifdef _WIN32
 #define THD74_IS_FIFO(mode) 0
@@ -131,6 +139,52 @@
 #else
 #define THD74_IS_FIFO(mode) S_ISFIFO(mode)
 #endif
+#include "qemu/sockets.h"
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0
+#endif
+
+/*
+ * "tcp:A.B.C.D:PORT" -> a connected, non-blocking TCP socket (-1 if the name is not
+ * tcp:, -2 if it is and the connection failed). rcvbuf > 0 limits the receive buffer.
+ */
+static int stream_tcp_open(const char *path, int rcvbuf)
+{
+    g_autofree char *host = NULL;
+    const char *colon;
+    struct sockaddr_in sa = { .sin_family = AF_INET };
+    unsigned long port;
+    char *end;
+    int fd;
+
+    if (!g_str_has_prefix(path, "tcp:")) {
+        return -1;
+    }
+    colon = strrchr(path + 4, ':');
+    if (!colon) {
+        return -2;
+    }
+    host = g_strndup(path + 4, colon - (path + 4));
+    port = strtoul(colon + 1, &end, 10);
+    if (*end || port == 0 || port > 65535 || !inet_aton(host, &sa.sin_addr)) {
+        return -2;
+    }
+    sa.sin_port = htons(port);
+    fd = qemu_socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) {
+        return -2;
+    }
+    if (rcvbuf > 0) {
+        setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
+    }
+    if (connect(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0 ||
+        !qemu_set_blocking(fd, false, NULL)) {
+        close(fd);
+        return -2;
+    }
+    socket_set_nodelay(fd);
+    return fd;
+}
 
 OBJECT_DECLARE_SIMPLE_TYPE(DspState, THD74_DSP)
 
@@ -233,12 +287,17 @@ struct DspState {
     int32_t aout_frame[4];
     uint64_t aout_frames;
     bool aout_gate;             /* property: zero the speaker channel while the speaker gate is shut */
-    bool aout_stream;           /* thread only: aout_fd is a FIFO, written without blocking */
+    bool aout_stream;           /* thread only: aout_fd is a FIFO or socket, written without blocking */
+    bool aout_sock;             /* thread only: aout_fd is a TCP socket (send, not write) */
     int aout_fd;
+    size_t aout_pend;           /* socket: bytes of the last block still to send (aout_buf tail) */
+    size_t aout_poff;
+    uint8_t aout_pbuf[64 * 16];
     uint8_t aout_buf[64 * 16];  /* 64 frames (1.3 ms): one atomic pipe write */
     size_t aout_bn;
     uint64_t aout_dropped;      /* frames dropped because the FIFO reader was behind */
-    bool ain_stream;            /* thread only: ain_fd is a FIFO read as it arrives (live mic) */
+    bool ain_stream;            /* thread only: ain_fd is a FIFO or socket read as it arrives (live mic) */
+    bool ain_sock;              /* thread only: ain_fd is a TCP socket (recv, not read) */
     int ain_fd;
     uint8_t ain_buf[4096];
     size_t ain_bn, ain_bp;
@@ -640,6 +699,39 @@ static void sim_ext_write(void *opaque, uint32_t a, uint32_t v, int size)
     address_space_write(&address_space_memory, a, MEMTXATTRS_UNSPECIFIED, &v, size);
 }
 
+/*
+ * DSP thread: send the full block in aout_buf over the socket without blocking. A
+ * stream socket may take part of it; the rest (kept in aout_pbuf) goes first next time,
+ * and a block that arrives while some is still pending is dropped whole.
+ */
+static void aout_send_block(DspState *s)
+{
+    ssize_t n;
+
+    if (s->aout_pend) {
+        n = send(s->aout_fd, s->aout_pbuf + s->aout_poff, s->aout_pend, MSG_NOSIGNAL);
+        if (n > 0) {
+            s->aout_poff += n;
+            s->aout_pend -= n;
+        }
+        if (s->aout_pend) {
+            s->aout_dropped += s->aout_bn / sizeof(s->aout_frame);
+            return;
+        }
+    }
+    n = send(s->aout_fd, s->aout_buf, s->aout_bn, MSG_NOSIGNAL);
+    if (n < 0) {
+        n = 0;
+    }
+    if (n == 0) {
+        s->aout_dropped += s->aout_bn / sizeof(s->aout_frame);
+    } else if ((size_t)n < s->aout_bn) {
+        memcpy(s->aout_pbuf, s->aout_buf + n, s->aout_bn - n);
+        s->aout_poff = 0;
+        s->aout_pend = s->aout_bn - n;
+    }
+}
+
 /* DSP thread: one transmit word; a frame is written after the last serializer's last slot */
 static void sim_audio_out(void *opaque, int slot, int ser, uint32_t v)
 {
@@ -661,7 +753,9 @@ static void sim_audio_out(void *opaque, int slot, int ser, uint32_t v)
             s->aout_bn += sizeof(s->aout_frame);
             if (s->aout_bn == sizeof(s->aout_buf)) {
                 /* never stall the DSP for a slow reader: a full pipe drops the block */
-                if (write(s->aout_fd, s->aout_buf, s->aout_bn) != (ssize_t)s->aout_bn) {
+                if (s->aout_sock) {
+                    aout_send_block(s);
+                } else if (write(s->aout_fd, s->aout_buf, s->aout_bn) != (ssize_t)s->aout_bn) {
                     s->aout_dropped += s->aout_bn / sizeof(s->aout_frame);
                 }
                 s->aout_bn = 0;
@@ -696,7 +790,11 @@ static uint32_t sim_audio_in(void *opaque, int slot, int ser)
                 s->ain_bn = 0;
             }
             s->ain_bp = 0;
-            n = read(s->ain_fd, s->ain_buf + s->ain_bn, sizeof(s->ain_buf) - s->ain_bn);
+            if (s->ain_sock) {
+                n = recv(s->ain_fd, s->ain_buf + s->ain_bn, sizeof(s->ain_buf) - s->ain_bn, 0);
+            } else {
+                n = read(s->ain_fd, s->ain_buf + s->ain_bn, sizeof(s->ain_buf) - s->ain_bn);
+            }
             if (n > 0) {
                 s->ain_bn += n;
             }
@@ -935,13 +1033,20 @@ static void *sim_thread(void *opaque)
             }
             if (s->aout_stream) {
                 close(s->aout_fd);
-                s->aout_stream = false;
+                s->aout_stream = s->aout_sock = false;
             }
-            s->aout_bn = 0;
+            s->aout_bn = s->aout_pend = 0;
             if (path) {
                 struct stat st;
+                int fd = stream_tcp_open(path, 0);
 
-                if (stat(path, &st) == 0 && THD74_IS_FIFO(st.st_mode)) {
+                if (fd >= 0) {
+                    /* live stream over TCP (emu/panel; the way on Windows) */
+                    s->aout_fd = fd;
+                    s->aout_stream = s->aout_sock = true;
+                } else if (fd == -2) {
+                    error_report("thd74-dsp: audio-out %s: cannot connect", path);
+                } else if (stat(path, &st) == 0 && THD74_IS_FIFO(st.st_mode)) {
                     /* live stream (emu/panel): needs a reader already, never blocks */
                     s->aout_fd = open(path, O_WRONLY | O_NONBLOCK);
                     s->aout_stream = s->aout_fd >= 0;
@@ -973,12 +1078,19 @@ static void *sim_thread(void *opaque)
             s->ain = NULL;
             if (s->ain_stream) {
                 close(s->ain_fd);
-                s->ain_stream = false;
+                s->ain_stream = s->ain_sock = false;
             }
             s->ain_bn = s->ain_bp = 0;
             s->ain_idle = 0;
             struct stat st;
-            if (path && stat(path, &st) == 0 && THD74_IS_FIFO(st.st_mode)) {
+            /* ~85 ms at 48 kHz s16: a live mic must not queue up latency in the socket */
+            int fd = path ? stream_tcp_open(path, 8192) : -1;
+            if (fd >= 0) {
+                s->ain_fd = fd;
+                s->ain_stream = s->ain_sock = true;
+            } else if (fd == -2) {
+                error_report("thd74-dsp: audio-in %s: cannot connect", path);
+            } else if (path && stat(path, &st) == 0 && THD74_IS_FIFO(st.st_mode)) {
                 /* live stream (emu/panel microphone): read as it arrives, silence when empty */
                 s->ain_fd = open(path, O_RDONLY | O_NONBLOCK);
                 s->ain_stream = s->ain_fd >= 0;
