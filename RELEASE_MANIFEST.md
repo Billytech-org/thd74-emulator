@@ -23,6 +23,7 @@ left out on purpose. The history starts fresh, and every commit is by
 | `emu/hmp_run.py`, `emu/hmp_session.py`, `emu/qmp_shot.py` | drive the machine through QEMU's monitor (timed scripts, a background session with keys and screenshots) | SPDX MIT added |
 | `emu/panel/` (`panel.py`, `panel_test.py`, `import_test.py`, `static/`, `art/`, `thd74-panel.service`, `install-wsl.sh`, `windows/*.ps1`) | front panel: live LCD, keypad, PTT, speaker sound and microphone, our own front-panel art (`art/build_art.py` draws `panel.svg` and `layout.json`; no vendor material); headless-Chromium test; WSL service and Windows shortcuts | new (MIT) |
 | `docs/PANEL.md` | front panel: sound, microphone, skins, test | new (MIT) |
+| `emu/encoder_test.py` | new (MIT): the tuning knob (`qom-set /machine/gpio encoder N`) steps the main screen both ways, on the user's own image | new |
 | `emu/c6x/dsprun.c`, `c6xrun.c`, `c6xdis.c` | stand-alone C674x/DSP simulator, test runner, disassembler | SPDX added to `c6xdis.c` |
 | `emu/c6x/oracle.py`, `probe32.py`, `gen_dec32.py`, `check_compact.py`, `check_dis.py` | generate the decode tables from, and cross-check the decoder against, the user's own TI `dis6x` | `oracle.py` takes `CGT` from the environment instead of a host path |
 | `emu/c6x/run_tests.sh`, `speed.sh`, `tests/*` (6 C tests, intrinsics shim, linker command file) | simulator tests: each test compiled with TI `cl6x` and with gcc, outputs must match | `run_tests.sh` requires `CGT` instead of a host path |

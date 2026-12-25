@@ -26,6 +26,7 @@
 #include "qemu/error-report.h"
 #include "qemu/module.h"
 #include "qemu/atomic.h"
+#include "qemu/timer.h"
 #include "chardev/char.h"
 #include "hw/core/boards.h"
 #include "hw/core/cpu.h"
@@ -222,6 +223,9 @@ struct GpioState {
     qemu_irq bank_irq[9];
     uint32_t binten, dir[5], out[5], in[5], ris[5], fal[5], stat[5];
     bool speaker;
+    QEMUTimer *enc_timer;           /* tuning encoder: plays queued detents on ENC1/ENC2 */
+    int32_t enc_pending;            /* detents still to play, + = clockwise */
+    int enc_phase, enc_dir;
 };
 
 /*
@@ -278,6 +282,60 @@ static void gpio_pin_set(void *opaque, int n, int level)
     uint32_t bit = 1u << (n % 32);
 
     gpio_set_inputs(s, p, level ? s->in[p] | bit : s->in[p] & ~bit);
+}
+
+/*
+ * The tuning encoder (ENC control, the inner knob on top; service manual p.51/53: CN707
+ * ENC1 = GP6[10] ball W15, ENC2 = GP6[11] ball U17). The firmware enables only the rising
+ * edge of ENC2 and reads the direction from the pins. One detent is one full quadrature
+ * cycle; clockwise (frequency up) lets ENC2 lead: 00 -> 01 -> 11 -> 10 -> 00 as (ENC1, ENC2),
+ * counter-clockwise ENC1 leads. qom-set /machine/gpio encoder N queues N detents (negative =
+ * counter-clockwise); each phase lasts ENC_PHASE_NS of virtual time.
+ */
+#define ENC1_PIN (6 * 16 + 10)
+#define ENC2_PIN (6 * 16 + 11)
+#define ENC_PHASE_NS (5 * 1000 * 1000)
+#define ENC_MAX_PENDING 64
+
+static void gpio_enc_tick(void *opaque)
+{
+    static const uint8_t cw[4][2] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
+    GpioState *s = opaque;
+
+    if (s->enc_phase == 0) {
+        if (!s->enc_pending) {
+            return;
+        }
+        s->enc_dir = s->enc_pending > 0 ? 1 : -1;
+        s->enc_pending -= s->enc_dir;
+    }
+    /* counter-clockwise: the same states with ENC1 and ENC2 swapped */
+    gpio_pin_set(s, s->enc_dir > 0 ? ENC1_PIN : ENC2_PIN, cw[s->enc_phase][0]);
+    gpio_pin_set(s, s->enc_dir > 0 ? ENC2_PIN : ENC1_PIN, cw[s->enc_phase][1]);
+    s->enc_phase = (s->enc_phase + 1) % 4;
+    timer_mod(s->enc_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + ENC_PHASE_NS);
+}
+
+static void gpio_enc_get(Object *obj, Visitor *v, const char *name, void *opaque, Error **errp)
+{
+    GpioState *s = OMAPL138_GPIO(obj);
+    int32_t val = s->enc_pending;
+
+    visit_type_int32(v, name, &val, errp);
+}
+
+static void gpio_enc_set(Object *obj, Visitor *v, const char *name, void *opaque, Error **errp)
+{
+    GpioState *s = OMAPL138_GPIO(obj);
+    int32_t val;
+
+    if (!visit_type_int32(v, name, &val, errp)) {
+        return;
+    }
+    s->enc_pending = MAX(-ENC_MAX_PENDING, MIN(ENC_MAX_PENDING, s->enc_pending + val));
+    if (!timer_pending(s->enc_timer) && s->enc_phase == 0) {
+        gpio_enc_tick(s);
+    }
 }
 
 static uint64_t gpio_read(void *opaque, hwaddr off, unsigned size)
@@ -350,6 +408,8 @@ static void gpio_reset(DeviceState *dev)
 
     s->binten = 0;
     s->speaker = false;
+    s->enc_pending = s->enc_phase = 0;
+    timer_del(s->enc_timer);
     qatomic_set(&thd74_speaker_on, 0);
     for (int p = 0; p < 5; p++) {
         s->dir[p] = 0xffffffff;
@@ -398,6 +458,8 @@ static void gpio_reset(DeviceState *dev)
  *     qom-set /machine/gpio in0 0x8800a000      (GP0[7] low: PTT pressed)
  *     qom-set /machine/gpio in0 0x8800a080      (all released, PLLs locked)
  * Changes latch edge interrupts the firmware has enabled.
+ * "encoder" turns the tuning encoder: qom-set /machine/gpio encoder 3 (three detents
+ * clockwise), -3 counter-clockwise; reading it gives the detents not yet played.
  */
 static void gpio_prop_get(Object *obj, Visitor *v, const char *name, void *opaque, Error **errp)
 {
@@ -432,6 +494,8 @@ static void gpio_init(Object *obj)
 
         object_property_add(obj, name, "uint32", gpio_prop_get, gpio_prop_set, NULL, NULL);
     }
+    s->enc_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, gpio_enc_tick, s);
+    object_property_add(obj, "encoder", "int32", gpio_enc_get, gpio_enc_set, NULL, NULL);
 }
 
 static void gpio_class_init(ObjectClass *oc, const void *data)

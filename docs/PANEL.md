@@ -20,8 +20,15 @@ and DUAL; F the key-lock symbol (hold F). The corner letters A-D are drawn where
 
 Click (or touch) a key; hold it for a long press. Keyboard: `0`-`9` `*` `#`, arrows, `Enter` = ENT,
 `D` = MODE, `M`/`Esc` = MENU, `B` = A/B, `F`, `O` = MONI, `Space` = PTT (hold), `P` = power (hold),
-`+`/`-` = volume knob. The volume knob on top also turns with the mouse wheel or by dragging up and down; it
-is the radio's own volume control (ADC CH3, 0-200), so the DSP applies it. The LED at the top left lights
+`+`/`-` = volume knob, `]`/`[` = tuning knob. The volume knob on top also turns with the mouse wheel or by dragging up and down; it
+is the radio's own volume control (ADC CH3, 0-200), so the DSP applies it. The **tuning knob** is the smaller cap
+standing on it: mouse wheel (one notch = one detent; up = clockwise), drag left/right (12 px per detent), the
+arrow keys while it has focus, or `]` (clockwise) and `[`. It is the radio's encoder (ENC1 = GP6[10], ENC2 =
+GP6[11], service manual CN707): the page sends `POST /api/encoder {"steps": N}`, `panel.py` passes it on as
+`qom-set /machine/gpio encoder N`, and QEMU plays the detents as quadrature cycles (5 ms per phase, ENC2
+leading = clockwise, at most 64 queued), so the firmware steps the frequency (or a menu) as on the radio.
+On the stock V1.11 main screen one detent is one 10 kHz step of the selected band (144.000 -> 144.030 for +3,
+143.970 for -3). The LED at the top left lights
 while the radio transmits.
 
 | Key | Matrix code | Key | Matrix code | Key | Matrix code |
@@ -119,6 +126,15 @@ has held `/api/presence` (an EventSource) open for that long. `--make-card` crea
 if there is none. On Windows QEMU runs in a job object of the server, so it ends with it.
 See [INSTALL_WINDOWS.md](INSTALL_WINDOWS.md).
 
+## Tuning knob test
+
+    emu/encoder_test.py [--flash IMAGE] [--qemu QEMU]
+
+No browser: starts its own QEMU on a copy of the image (default the imported stock one), waits for the main
+screen and turns the encoder with `qom-set`: +3 detents change the screen, -3 bring the start back exactly,
+-3 more give a third screen, +3 the start again, and `qom-get /machine/gpio encoder` reads 0 afterwards (no
+detent left unplayed). Stops only the QEMU it started. Result, stock V1.11 image, 2026-12-24: 6/6.
+
 ## Security
 
 The server binds to 127.0.0.1 only. It refuses requests whose `Host` is not `127.0.0.1:PORT` or
@@ -159,6 +175,7 @@ page's WebAudio graph (a tap after the mute/volume gain):
 * no request leaves 127.0.0.1, and the page logs no errors.
 
 Results on the build host (DSP at 0.57-0.6x), stock firmware and a FrankenVerter build alike: 13/13 passed
-(15/15 with the layout and key-matrix checks of 0.1.2, stock, all 22 keys also in the firmware's held-key table);
+(15/15 with the layout and key-matrix checks of 0.1.2, stock, all 22 keys also in the firmware's held-key table;
+16/16 with the tuning-knob check, stock, 2026-12-24);
 sound r = 0.957-0.962 (0.90-0.915 against the raw melody), latency 128-168 ms + 30 ms output, volume 64 =
 -25.6 to -26.6 dB, squelch closed and Mute peak 0, mic median r = 0.986-0.988.

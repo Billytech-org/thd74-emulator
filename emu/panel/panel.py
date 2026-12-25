@@ -645,6 +645,12 @@ class Radio:
     def volume(self, value):
         self.hmp(f"qom-set /machine/adc ch3 {max(0, min(255, int(value)))}")
 
+    def encoder(self, steps):
+        """Turn the tuning knob: steps detents, + = clockwise (qemu-machine/src/thd74.c, GP6[10]/GP6[11])."""
+        n = max(-64, min(64, int(steps)))
+        if n:
+            self.hmp(f"qom-set /machine/gpio encoder {n}")
+
     # ------------------------------------------------------------------ screen
     def _grab(self):
         d = self.run / self.mode
@@ -1094,6 +1100,8 @@ class Handler(BaseHTTPRequestHandler):
                     r.key(name, down)
             elif self.path == "/api/volume":
                 r.volume(body["value"])
+            elif self.path == "/api/encoder":
+                r.encoder(body["steps"])
             elif self.path == "/api/test" and self.test_hooks:     # emu/panel/panel_test.py only
                 if "adc" in body:
                     ch, v = body["adc"]

@@ -8,6 +8,7 @@
 Starts its own panel.py (--test-hooks) and QEMU in a temporary run directory, drives the page in Chromium
 (Playwright) and checks:
   * the art and layout load, every key and the volume knob are on the page;
+  * three mouse-wheel notches on the tuning knob change the LCD and three back restore it exactly;
   * MENU (click) and Esc (keyboard) change the LCD; PTT held puts the radio in TX;
   * the layout follows the TH-D74's front (knob, side keys, MODE / MENU | cursor ring | A/B / F, keypad
     order and labels), and a press in the middle of every key's hit area holds that key's matrix code in the
@@ -220,10 +221,11 @@ def record(page, seconds):
     return x, r["t0"], r["lat"]
 
 
-def lcd_hash(page):
-    return page.evaluate("""() => { const c = document.getElementById('lcd');
-        const d = c.getContext('2d').getImageData(0, 0, 240, 180).data; let h = 0;
-        for (let i = 0; i < d.length; i += 7) h = (h * 31 + d[i]) | 0; return h; }""")
+def lcd_hash(page, top=0):
+    """top: leave out the first rows (16 = the status line with the clock)."""
+    return page.evaluate("""(top) => { const c = document.getElementById('lcd');
+        const d = c.getContext('2d').getImageData(0, top, 240, 180 - top).data; let h = 0;
+        for (let i = 0; i < d.length; i += 7) h = (h * 31 + d[i]) | 0; return h; }""", top)
 
 
 def main():
@@ -309,6 +311,24 @@ def main():
             page.wait_for_timeout(2500)
             h2 = lcd_hash(page)
             check("MENU click and Esc key change the LCD", h1 != h0 and h2 != h1)
+
+            # the tuning knob: three wheel notches up step the main-screen frequency, three down bring it back
+            enc = page.locator("#encoder").bounding_box()
+            page.mouse.move(enc["x"] + enc["width"] / 2, enc["y"] + enc["height"] / 2)
+            page.wait_for_timeout(500)
+            e0 = lcd_hash(page, 16)
+            for _ in range(3):
+                page.mouse.wheel(0, -100)
+                page.wait_for_timeout(120)
+            page.wait_for_timeout(2500)
+            e1 = lcd_hash(page, 16)
+            for _ in range(3):
+                page.mouse.wheel(0, 100)
+                page.wait_for_timeout(120)
+            page.wait_for_timeout(2500)
+            e2 = lcd_hash(page, 16)
+            check("tuning knob: 3 notches up change the LCD, 3 down restore it", e1 != e0 and e2 == e0,
+                  f"{e0:#x} -> {e1:#x} -> {e2:#x}")
 
             # PTT without the microphone: TX, and the modulation channel stays silent
             tx = []

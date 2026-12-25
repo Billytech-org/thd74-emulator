@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// TH-D74 emulator panel: LCD stream, keys, PTT, volume knob, start/stop. Talks to emu/panel/panel.py.
+// TH-D74 emulator panel: LCD stream, keys, PTT, volume knob, tuning knob, start/stop. Talks to emu/panel/panel.py.
 // The radio is drawn from /art/layout.json: the art image, where the LCD goes, every key's hit area and
 // every label (see emu/panel/art/README.md).
 "use strict";
@@ -101,6 +101,14 @@
       kn.innerHTML = `<span class="knob-val" style="font-size:${em(12)}"></span>`;
       skin.append(kn);
     }
+    if (L.encoder) {                                      // after the knob: it stands on top of it
+      const en = place(document.createElement("div"), L.encoder);
+      en.className = "encoder"; en.id = "encoder"; en.tabIndex = 0;
+      en.setAttribute("role", "spinbutton");
+      en.setAttribute("aria-label", "Tuning knob");
+      en.title = "Tuning knob (wheel, drag left/right, or [ and ]): one detent per step";
+      skin.append(en);
+    }
     root.append(skin);
     const fit = () => {                                   // as large as fits, art aspect kept
       const avail = window.innerHeight - root.getBoundingClientRect().top - 40;
@@ -144,6 +152,42 @@
     knob.addEventListener("keydown", (e) => {
       if (e.key === "ArrowUp" || e.key === "ArrowRight") { e.preventDefault(); e.stopPropagation(); setVol(vol + 4); }
       if (e.key === "ArrowDown" || e.key === "ArrowLeft") { e.preventDefault(); e.stopPropagation(); setVol(vol - 4); }
+    });
+  }
+
+  // ------------------------------------------------------------- tuning knob (encoder ENC1/ENC2)
+  // Detents are summed for 50 ms and sent as one /api/encoder; QEMU plays them one quadrature cycle at a time.
+  const enc = $("encoder");
+  let encSteps = 0, encTimer = null;
+  function turn(n) {
+    encSteps += n;
+    if (!encTimer) encTimer = setTimeout(() => {
+      const n = encSteps; encSteps = 0; encTimer = null;
+      if (n) post("/api/encoder", { steps: n });
+    }, 50);
+  }
+  if (enc) {
+    let wheelAcc = 0;
+    enc.addEventListener("wheel", (e) => {                // one detent per notch (deltaY ~100), clockwise = up
+      e.preventDefault(); e.stopPropagation();
+      wheelAcc += e.deltaY;
+      while (Math.abs(wheelAcc) >= 50) { const d = wheelAcc < 0 ? 1 : -1; turn(d); wheelAcc += d * 100; }
+    }, { passive: false });
+    enc.addEventListener("pointerdown", (e) => {          // drag: 12 px to the right = one detent clockwise
+      e.stopPropagation();
+      enc.setPointerCapture(e.pointerId);
+      let x0 = e.clientX;
+      enc.classList.add("held");
+      const move = (m) => { while (m.clientX - x0 >= 12) { turn(1); x0 += 12; }
+                            while (x0 - m.clientX >= 12) { turn(-1); x0 -= 12; } };
+      const up = () => { enc.classList.remove("held"); enc.removeEventListener("pointermove", move);
+                         enc.removeEventListener("pointerup", up); };
+      enc.addEventListener("pointermove", move);
+      enc.addEventListener("pointerup", up);
+    });
+    enc.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowUp" || e.key === "ArrowRight") { e.preventDefault(); e.stopPropagation(); turn(1); }
+      if (e.key === "ArrowDown" || e.key === "ArrowLeft") { e.preventDefault(); e.stopPropagation(); turn(-1); }
     });
   }
 
@@ -389,6 +433,8 @@
     if (e.target === imageSel || e.target.tagName === "INPUT" || e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.key === "+" || e.key === "=") { e.preventDefault(); setVol(vol + 4); return; }
     if (e.key === "-") { e.preventDefault(); setVol(vol - 4); return; }
+    if (e.key === "]") { e.preventDefault(); turn(1); return; }
+    if (e.key === "[") { e.preventDefault(); turn(-1); return; }
     const k = kbKey(e);
     if (!k) return;
     e.preventDefault();
