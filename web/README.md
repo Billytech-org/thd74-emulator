@@ -216,3 +216,21 @@ output is also identical to iteration 7's core. The LCD differs from a run a min
 Reference point: this host is a Xeon D-1541 (2.1 GHz, Broadwell) at load 10-17; the native replay (4 s) took 4.0-9.6 s of wall time here, i.e. ~0.4-1.0x real
 time. A current desktop core is typically 2-3x faster single-threaded, so sound near 1.0x on a visitor's desktop is
 plausible but NOT measured.
+
+Later in iteration 8, the benchmark itself: the 4 s DSP replay is NOT representative of the live radio. In the Node
+lock-step TH-D75 run the DSP side spends 30 % of the whole process in `run_plain()`, 13 % in `step()` and only 4 % in
+SPLOOP kernels, and an `exec_insn()` histogram (build with `-DMNSTAT`, `MNSTAT_OUT=file`) showed ADDSP/MPYSP (22 M each
+per 10 s) going through the slow path: 5-8 instruction float packets did not fit the 4-instruction packet cache.
+The benchmark for the live workload is now thd7x-lite itself (deterministic; whole process, perf instructions):
+`thd7x-lite r75.bin -M thd75 -t 10 -g thd74-dsp.sim=on -A tone.raw@5 -S spk.raw` (r75.bin = a ready TH-D75 image).
+Changes kept (speaker output byte-identical to iteration 7 each time, replay memory identical, C674x suite identical):
+- SPLOOP kernel cycles in `run_kernel()`: steady state only (no fetch, no reload, every instruction of the stage loaded and
+  inside its iterations), the stage's issue list built once per loop: replay 20.44 -> 19.72 G, wasm replay 14.48 -> 13.79 G.
+- packet cache holds up to 8 instructions (C6X_EPC_MAX 8): lite D75 10 s 72.54 -> 69.32 G.
+- NOP, MVK, MVKH dispatched inline: 69.32 -> 68.74 G.
+Lite D75 10 s, whole process (ARM + DSP; the DSP is ~60 %): 73.27 G (iteration 7) -> 68.74 G (-6 %).
+Tried on the live benchmark and dropped: a 16-bucket wheel with per-bucket entry lists (72.0 G), commit() skipped until
+the earliest due cycle (71.8 G), packet-cache tags in a separate array (69.4 G, cycles within noise). Every extra line in
+pend()/commit() costs more than it saves at ~4.5 pending entries.
+Chromium (pages rebuilt from 14b311f, load 8-12): sound D74 0.62x, D75 0.55x; the iteration 7 D75 page back to back on the
+same host: 0.53x. The gain is real in instruction counts but within the noise of wall-clock sound speed here.
