@@ -78,6 +78,9 @@ Section "Emulator (required)" SecMain
     CreateDirectory "$SMPROGRAMS\${NAME}"
     CreateShortcut "$SMPROGRAMS\${NAME}\TH-D74 Emulator.lnk" ${PYW} '${LAUNCH}' "$SYSDIR\shell32.dll" 137 SW_SHOWNORMAL "" "Open the TH-D74 emulator front panel"
     CreateShortcut "$SMPROGRAMS\${NAME}\Import Kenwood updater.lnk" ${PYW} '${LAUNCH} --import' "$SYSDIR\shell32.dll" 45 SW_SHOWNORMAL "" "Import your own Kenwood TH-D74 V1.11 updater"
+    ; the same panel and QEMU run the TH-D75 (launch.py --radio d75: -M thd75, its own images and port)
+    CreateShortcut "$SMPROGRAMS\${NAME}\TH-D75 Emulator.lnk" ${PYW} '${LAUNCH} --radio d75' "$SYSDIR\shell32.dll" 137 SW_SHOWNORMAL "" "Open the TH-D75 emulator front panel"
+    CreateShortcut "$SMPROGRAMS\${NAME}\Import Kenwood TH-D75 updater.lnk" ${PYW} '${LAUNCH} --radio d75 --import' "$SYSDIR\shell32.dll" 45 SW_SHOWNORMAL "" "Import your own Kenwood TH-D75 V1.03 updater"
     CreateShortcut "$SMPROGRAMS\${NAME}\Uninstall TH-D74 Emulator.lnk" "$INSTDIR\Uninstall.exe"
     WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${NAME}"
     WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
@@ -100,11 +103,12 @@ Section "Desktop shortcuts" SecDesktop
     ${EndIf}
     CreateShortcut "$DESKTOP\TH-D74 Emulator.lnk" ${PYW} '${LAUNCH}' "$SYSDIR\shell32.dll" 137 SW_SHOWNORMAL "" "Open the TH-D74 emulator front panel"
     CreateShortcut "$DESKTOP\Import Kenwood updater.lnk" ${PYW} '${LAUNCH} --import' "$SYSDIR\shell32.dll" 45 SW_SHOWNORMAL "" "Import your own Kenwood TH-D74 V1.11 updater"
+    CreateShortcut "$DESKTOP\TH-D75 Emulator.lnk" ${PYW} '${LAUNCH} --radio d75' "$SYSDIR\shell32.dll" 137 SW_SHOWNORMAL "" "Open the TH-D75 emulator front panel"
     WriteRegDWORD HKCU "${UNINST_KEY}" "DesktopShortcuts" 1
 SectionEnd
 
-LangString DESC_Main ${LANG_ENGLISH} "QEMU with the TH-D74 machine, the DSP simulator, the front panel, a private Python runtime, Start menu entries."
-LangString DESC_Desktop ${LANG_ENGLISH} "'TH-D74 Emulator' and 'Import Kenwood updater' on the Desktop."
+LangString DESC_Main ${LANG_ENGLISH} "QEMU with the TH-D74 and TH-D75 machines, the DSP simulator, the front panel, a private Python runtime, Start menu entries."
+LangString DESC_Desktop ${LANG_ENGLISH} "'TH-D74 Emulator', 'Import Kenwood updater' and 'TH-D75 Emulator' on the Desktop."
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
     !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} $(DESC_Main)
     !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} $(DESC_Desktop)
@@ -120,9 +124,12 @@ Section "Uninstall"
     Delete "$SMPROGRAMS\${NAME}\TH-D74 Emulator.lnk"
     Delete "$SMPROGRAMS\${NAME}\Import Kenwood updater.lnk"
     Delete "$SMPROGRAMS\${NAME}\Uninstall TH-D74 Emulator.lnk"
+    Delete "$SMPROGRAMS\${NAME}\TH-D75 Emulator.lnk"
+    Delete "$SMPROGRAMS\${NAME}\Import Kenwood TH-D75 updater.lnk"
     RMDir "$SMPROGRAMS\${NAME}"
     Delete "$DESKTOP\TH-D74 Emulator.lnk"
     Delete "$DESKTOP\Import Kenwood updater.lnk"
+    Delete "$DESKTOP\TH-D75 Emulator.lnk"
     ; only what the installer put there, never the whole folder (it may have been chosen by hand)
     RMDir /r "$INSTDIR\python"
     RMDir /r "$INSTDIR\qemu"
