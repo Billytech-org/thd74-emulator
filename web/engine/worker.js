@@ -8,7 +8,10 @@ const KEYS = { MODE: 0x33, MENU: 0x32, AB: 0x31, F: 0x30, MONI: 0x04, UP: 0x43, 
   '0': 0x10, STAR: 0x00, HASH: 0x20, MHZ: 0x00, MARK: 0x10 };
 const GPIO_IDLE = 0x8800A080, GPIO_PTT = 0x00000080, GPIO_POWER = 0x80000000;
 let E = null, mem8 = null, gpio = GPIO_IDLE, paused = false, maxSpeed = false, timer = 0, last = 0, debt = 0;
-let lastFrameHash = -1, speed = 0, frames = 0, powerPulse = null, statAt = 0;
+let lastFrameHash = -1, speed = 0, frames = 0, statAt = 0, radio = 'thd74';
+let later = [];                 // timed actions in virtual time: {at: µs, fn}
+const after = (us, fn) => { later.push({ at: E.e_virtual_us() + us, fn }); later.sort((a, b) => a.at - b.at); };
+let knobTaps = 0;               // TH-D75: queued knob detents, played as UP/DOWN taps (+ = clockwise)
 
 function wasiImports(module) {
   // a minimal WASI: no files, no args, clock from performance.now(); everything else fails cleanly
@@ -71,7 +74,7 @@ function tick() {
   debt = Math.min(debt + (now - last), 200); last = now;
   const t0 = now; let ran = 0;
   while ((maxSpeed || debt >= 5) && performance.now() - t0 < 12) {
-    if (powerPulse && E.e_virtual_us() >= powerPulse.at) { powerPulse.fn(); }
+    while (later.length && E.e_virtual_us() >= later[0].at) later.shift().fn();
     E.e_run(5000); ran += 5; debt -= 5;
   }
   if (debt < -50) debt = -50;
@@ -86,14 +89,21 @@ function tick() {
   if (now - statAt > 500) {
     statAt = now;
     postMessage({ t: 'stat', speed, vtime: E.e_virtual_us() / 1e6, idle: E.e_idle_us() / 1e6, insns: E.e_insns(),
-                  frames, tx: !(gpio & GPIO_PTT), off: false, dirty: !!E.e_flash_dirty() });
+                  frames, radio, tx: !(gpio & GPIO_PTT), off: false, dirty: !!E.e_flash_dirty() });
   }
+}
+
+function knobTap() {
+  if (!knobTaps) return;
+  const k = knobTaps > 0 ? KEYS.UP : KEYS.DOWN;
+  knobTaps -= Math.sign(knobTaps);
+  qom('/machine/ic730', 'down', '0x' + k.toString(16));
+  after(100000, () => { qom('/machine/ic730', 'up', '0x' + k.toString(16)); after(100000, knobTap); });
 }
 
 function pressPowerFor(ms) {   // as the desktop panel: hold the power key
   gpio &= ~GPIO_POWER; setGpio();
-  const until = E.e_virtual_us() + ms * 1000;
-  powerPulse = { at: until, fn: () => { gpio |= GPIO_POWER; setGpio(); powerPulse = null; } };
+  after(ms * 1000, () => { gpio |= GPIO_POWER; setGpio(); });
 }
 
 onmessage = async ({ data: d }) => {
@@ -110,13 +120,16 @@ onmessage = async ({ data: d }) => {
       const p = E.e_alloc(src.length);
       new Uint8Array(E.memory.buffer, p, src.length).set(src);
       E.e_set_rtc(Date.now() / 1000 - new Date().getTimezoneOffset() * 60);
-      const rc = E.e_load(p, src.length, d.machine === 'thd75' ? 1 : 0, d.dsp ? 1 : 0);   // DSP (sound) only when asked: it costs speed
+      // the radio: as asked, else from the firmware header at flash 0x200080 (EX-5210 = TH-D75)
+      const hdr = String.fromCharCode(...src.subarray(0x200080, 0x200087));
+      radio = d.machine === 'thd75' || d.machine === 'thd74' ? d.machine : hdr === 'EX-5210' ? 'thd75' : 'thd74';
+      const rc = E.e_load(p, src.length, radio === 'thd75' ? 1 : 0, d.dsp ? 1 : 0);   // DSP (sound) only when asked: it costs speed
       if (rc) throw new Error('the image does not start (code ' + rc + ')');
       E.e_run(500000);                // 0.5 s, then hold the power key 2 s
       pressPowerFor(2000);
       last = performance.now(); debt = 0;
       timer = setInterval(tick, 16);
-      postMessage({ t: 'ready' });
+      postMessage({ t: 'ready', radio });
       break;
     }
     case 'key': {
@@ -125,7 +138,15 @@ onmessage = async ({ data: d }) => {
       qom('/machine/ic730', d.down ? 'down' : 'up', '0x' + code.toString(16));
       break;
     }
-    case 'encoder': qom('/machine/gpio', 'encoder', String(d.steps | 0)); break;
+    case 'encoder':
+      if (radio === 'thd75') {
+        // the D75's encoder input is not modelled right yet (the frequency jumps): a detent is a tap of UP / DOWN,
+        // which tunes one step as the knob does (as the desktop D75 panel)
+        const idle = !knobTaps;
+        knobTaps = Math.max(-16, Math.min(16, knobTaps + (d.steps | 0)));
+        if (idle) knobTap();
+      } else qom('/machine/gpio', 'encoder', String(d.steps | 0));
+      break;
     case 'ptt': gpio = d.down ? gpio & ~GPIO_PTT : gpio | GPIO_PTT; setGpio(); break;
     case 'power': gpio = d.down ? gpio & ~GPIO_POWER : gpio | GPIO_POWER; setGpio(); break;
     case 'pause': paused = true; break;
