@@ -259,3 +259,9 @@ speaker output byte-identical in both benchmarks, replay memory identical, C674x
 Tried and dropped (speaker identical, slower): delay-0 writes in their own batch beside the general queue (72.0 G squelch
 closed), the same with the general queue kept sorted by due cycle (72.0 G); the out-of-line `pend()` and `wr32()` cost more
 than the scan they save. `-O3` for the wasm build: zig cc gives the same module as `-O2`.
+Script: `sh web/tests/bench_live.sh READY75.bin TONE.raw OUTDIR [REF_OPEN.raw REF_CLOSED.raw]` runs both benchmarks on a
+copy of the image and compares the speaker output (79.25 G open, 68.21 G closed at this commit).
+Also tried and dropped: `run_loading()`, step()'s sequence specialised for SPLOOP loading cycles (same fetch, issue order
+and buffer bookkeeping; speaker identical in both benchmarks). It took 6.3 M of the 12.1 M loading cycles (the rest are
+SPMASK/SPKERNEL packets and NOP cycles) and the total still went up: 80.34 G inlined, 80.52 G out of line. In those cycles
+step() costs what the instructions cost, not its general checks.
