@@ -1558,7 +1558,6 @@ void c674x_flush_decode(C674x *c)
     }
     for (uint32_t i = 0; i < C6X_EPC_SIZE; i++) {
         c->epcache[i].pc = 1;
-        c->epcache[i].succ = NULL;
     }
 }
 
@@ -2215,7 +2214,6 @@ static inline uint32_t epc_hash(uint32_t pc)
 static void run_plain(C674x *c, uint64_t end)
 {
     const C6xInsn **ep = c->ep;
-    C6xEPC *prev = NULL;
 
     while (c->cycle < end) {
         if (c->npend) {
@@ -2250,12 +2248,8 @@ static void run_plain(C674x *c, uint64_t end)
         }
 
         uint32_t pc = c->pc;
-        C6xEPC *e = prev && prev->succ && prev->succ->pc == pc ? prev->succ :
-                    &c->epcache[epc_hash(pc)];
+        C6xEPC *e = &c->epcache[epc_hash(pc)];
         if (e->pc == pc) {
-            if (prev && prev->next == pc) {
-                prev->succ = e;
-            }
             int nops = 0;
             c->packets++;
             for (int j = 0; j < e->k; j++) {
@@ -2272,7 +2266,6 @@ static void run_plain(C674x *c, uint64_t end)
                 c->nop_left = nops;
             }
             c->cycle++;
-            prev = e;
             if (c->idle | c->halted | c->ndfr | c->sp.active) {
                 return;
             }
@@ -2327,10 +2320,8 @@ static void run_plain(C674x *c, uint64_t end)
             e->pc = pc;
             e->next = next;
             e->k = k;
-            e->succ = NULL;
             continue;           /* issue it from the copy */
         }
-        prev = NULL;
         int nops = 0, nst = 0;
 
         c->packets++;

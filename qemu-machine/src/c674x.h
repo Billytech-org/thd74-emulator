@@ -99,8 +99,7 @@ typedef struct C6xInsn {
 /*
  * An execute packet run_plain() can issue without step(): up to
  * C6X_EPC_MAX instructions, copied from the decode cache in issue order
- * (stores last), the address after it, and the packet that ran after it
- * last time (used while its pc still matches).
+ * (stores last) and the address after it.
  */
 #define C6X_EPC_MAX 4
 #define C6X_EPC_SIZE 16384
@@ -108,7 +107,6 @@ typedef struct C6xEPC {
     uint32_t pc;            /* 1 = empty */
     uint32_t next;
     uint8_t k;
-    struct C6xEPC *succ;
     C6xInsn in[C6X_EPC_MAX];
 } C6xEPC;
 
