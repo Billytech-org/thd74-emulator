@@ -177,7 +177,7 @@ async function route(method, path, query, init) {
       if (body.key === 'PTT') { ptt = !!body.down; worker.postMessage({ t: 'ptt', down: !!body.down }); }
       else if (body.key === 'POWER') worker.postMessage({ t: 'power', down: !!body.down });
       else worker.postMessage({ t: 'key', k: body.key, down: !!body.down });
-    } else if (path === '/api/volume') { if (worker) worker.postMessage({ t: 'volume', v: +body.value }); }
+    } else if (path === '/api/volume') { if (worker) worker.postMessage({ t: 'volume', v: Math.max(0, Math.min(255, +body.value || 0)) * 200 / 255 }); }  // panel.js 0..255 -> contract 0..200
     else if (path === '/api/encoder') { if (worker) worker.postMessage({ t: 'encoder', steps: body.steps | 0 }); }
     else return json({ ok: false, error: 'unknown ' + path }, 404);
   } catch (e) {

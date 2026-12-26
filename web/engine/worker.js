@@ -13,7 +13,6 @@ let later = [];                 // timed actions in virtual time: {at: µs, fn}
 const after = (us, fn) => { later.push({ at: E.e_virtual_us() + us, fn }); later.sort((a, b) => a.at - b.at); };
 let firstBoot = null;           // TH-D74 image without a settings store: {sum, since} until the store is written
 let dsp = false, dspShare = 1000, audN = 0, audAt = 0, audRate = 0;   // DSP on: its share of guest time (per mille), sound rate
-let knobTaps = 0;               // TH-D75: queued knob detents, played as UP/DOWN taps (+ = clockwise)
 
 function wasiImports(module) {
   // a minimal WASI: no files, no args, clock from performance.now(); everything else fails cleanly
@@ -131,14 +130,6 @@ function firstBootStep() {
   }
 }
 
-function knobTap() {
-  if (!knobTaps) return;
-  const k = knobTaps > 0 ? KEYS.UP : KEYS.DOWN;
-  knobTaps -= Math.sign(knobTaps);
-  qom('/machine/ic730', 'down', '0x' + k.toString(16));
-  after(100000, () => { qom('/machine/ic730', 'up', '0x' + k.toString(16)); after(100000, knobTap); });
-}
-
 function pressPowerFor(ms) {   // as the desktop panel: hold the power key
   gpio &= ~GPIO_POWER; setGpio();
   after(ms * 1000, () => { gpio |= GPIO_POWER; setGpio(); });
@@ -181,14 +172,8 @@ onmessage = async ({ data: d }) => {
       qom('/machine/ic730', d.down ? 'down' : 'up', '0x' + code.toString(16));
       break;
     }
-    case 'encoder':
-      if (radio === 'thd75') {
-        // the D75's encoder input is not modelled right yet (the frequency jumps): a detent is a tap of UP / DOWN,
-        // which tunes one step as the knob does (as the desktop D75 panel)
-        const idle = !knobTaps;
-        knobTaps = Math.max(-16, Math.min(16, knobTaps + (d.steps | 0)));
-        if (idle) knobTap();
-      } else qom('/machine/gpio', 'encoder', String(d.steps | 0));
+    case 'encoder':   // both radios: GP6[10]/[11] (the TH-D75 takes half a quadrature cycle per detent, thd74.c)
+      qom('/machine/gpio', 'encoder', String(d.steps | 0));
       break;
     case 'ptt': gpio = d.down ? gpio & ~GPIO_PTT : gpio | GPIO_PTT; setGpio(); break;
     case 'power': gpio = d.down ? gpio & ~GPIO_POWER : gpio | GPIO_POWER; setGpio(); break;
@@ -200,8 +185,8 @@ onmessage = async ({ data: d }) => {
       postMessage({ t: 'saved', settings: f.buffer }, [f.buffer]);
       break;
     }
-    // the volume knob is the ADC's channel 3 (0..255, as emu/panel/panel.py); v is that value
-    case 'volume': qom('/machine/adc', 'ch3', String(Math.max(0, Math.min(255, Math.round(+d.v || 0))))); break;
+    // v is 0..200 (the page/engine contract); the volume knob is the ADC's channel 3, 0..255 as emu/panel/panel.py
+    case 'volume': qom('/machine/adc', 'ch3', String(Math.round(Math.max(0, Math.min(200, +d.v || 0)) * 255 / 200))); break;
     case 'rx': case 'mic': break;   // audio in: not in this build yet
     default: throw new Error('unknown message ' + d.t);
     }

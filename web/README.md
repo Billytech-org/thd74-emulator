@@ -93,8 +93,9 @@ Each page is the desktop panel page (`emu/panel/static`, faces and themes from `
 updater (stock or FrankenVerter, `.exe` or `.zip`); the importer runs in the page, the image and the radio's settings stay in
 IndexedDB. CSP `connect-src 'none'`: nothing is uploaded. The TH-D74 first boot (the firmware writes its settings store, then
 waits on its logo) runs flat out in the worker and then resets the radio; the TH-D75 does its own reset.
-The knob on the TH-D75 is played as UP/DOWN taps: its encoder input is not modelled right yet (3 detents on GP6[10]/[11] made
-the frequency jump to -93.7296).
+The tuning knob drives GP6[10]/[11] on both radios. The TH-D75 firmware counts both edges of ENC2, so there one detent is half a
+quadrature cycle (the TH-D74 takes a full one); checked against UP/DOWN taps on a fresh V1.03 image: same LCD, one 5 kHz step per
+detent. (The odd frequencies seen before, -93.7296 and the like, came from an old test image and happen with the keys too.)
 
 Measured (Chromium headless, file://, busy 16-core host): import of the updater 6-7 s (D75 exe 43 MB, D74 zip); TH-D75 idle
 main screen 7.1x real-time headroom (6.9x flat out); TH-D74 6.4x (iteration 1). Native: TH-D74 4.4-7.6x, TH-D75 3.9-4.3x

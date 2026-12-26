@@ -62,17 +62,18 @@ typedef struct Thd7xModel {
     bool sd_det;                /* GP8[10] SD_DET follows -drive if=sd (TH-D75) */
     bool spi_rx_hold;           /* SPI keeps a second received word (TH-D75 SPI1 driver) */
     const char *i2c_stubs;      /* default logging I2C0 stubs ("addr[:width],...") */
+    bool enc_half;              /* tuning knob: a detent is half a quadrature cycle (TH-D75) */
 } Thd7xModel;
 
 static const Thd7xModel thd7x_models[] = {
-    { "TH-D74", "EX-4409 Firmware", false, false, NULL },
+    { "TH-D74", "EX-4409 Firmware", false, false, NULL, false },
     /*
      * TH-D75: 0x6B (E1 finding) written/read at 0xC00D7A7E/0xC00D7AA4/0xC00D7ACC in
      * register pairs (0x00-0x0F, 0x20/0x21, 0x31-0x3B). A NACK there ends in a
      * software reset loop. Identity unproven; the register pattern is consistent
      * with a 16-bit-register USB-C charger IC. Stubbed by default.
      */
-    { "TH-D75", "EX-5210 Firmware", true, true, "0x6b" },
+    { "TH-D75", "EX-5210 Firmware", true, true, "0x6b", true },
 };
 static const Thd7xModel *thd7x_model = &thd7x_models[0];
 
@@ -310,9 +311,9 @@ static void gpio_pin_set(void *opaque, int n, int level)
 
 /*
  * The tuning encoder (ENC control, the inner knob on top; service manual p.51/53: CN707
- * ENC1 = GP6[10] ball W15, ENC2 = GP6[11] ball U17). The firmware enables only the rising
- * edge of ENC2 and reads the direction from the pins. One detent is one full quadrature
- * cycle; clockwise (frequency up) lets ENC2 lead: 00 -> 01 -> 11 -> 10 -> 00 as (ENC1, ENC2),
+ * ENC1 = GP6[10] ball W15, ENC2 = GP6[11] ball U17). The TH-D74 firmware enables only the
+ * rising edge of ENC2 and reads the direction from the pins. One detent is one full quadrature
+ * cycle (TH-D75: half of one, see enc_half()); clockwise (frequency up) lets ENC2 lead: 00 -> 01 -> 11 -> 10 -> 00 as (ENC1, ENC2),
  * counter-clockwise ENC1 leads. qom-set /machine/gpio encoder N queues N detents (negative =
  * counter-clockwise); each phase lasts ENC_PHASE_NS of virtual time.
  */
@@ -321,12 +322,23 @@ static void gpio_pin_set(void *opaque, int n, int level)
 #define ENC_PHASE_NS (5 * 1000 * 1000)
 #define ENC_MAX_PENDING 64
 
+/*
+ * TH-D75: its firmware takes both edges of ENC2 (the GPIO handler swaps rising and
+ * falling after each one), so a detent is half a cycle: 00 -> 01 -> 11 is one, 11 -> 10
+ * -> 00 the next. Checked against the UP/DOWN keys: +1, +3, -1 and +2-1 detents give
+ * the same LCD as the same taps (one 5 kHz step each on a fresh V1.03 image).
+ */
+static bool enc_half(void)
+{
+    return thd7x_model->enc_half;
+}
+
 static void gpio_enc_tick(void *opaque)
 {
     static const uint8_t cw[4][2] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
     GpioState *s = opaque;
 
-    if (s->enc_phase == 0) {
+    if (s->enc_phase == 0 || (enc_half() && s->enc_phase == 2)) {
         if (!s->enc_pending) {
             return;
         }
@@ -357,7 +369,7 @@ static void gpio_enc_set(Object *obj, Visitor *v, const char *name, void *opaque
         return;
     }
     s->enc_pending = MAX(-ENC_MAX_PENDING, MIN(ENC_MAX_PENDING, s->enc_pending + val));
-    if (!timer_pending(s->enc_timer) && s->enc_phase == 0) {
+    if (!timer_pending(s->enc_timer) && (s->enc_phase == 0 || (enc_half() && s->enc_phase == 2))) {
         gpio_enc_tick(s);
     }
 }

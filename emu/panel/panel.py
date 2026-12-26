@@ -650,17 +650,10 @@ class Radio:
         self.hmp(f"qom-set /machine/adc ch3 {max(0, min(255, int(value)))}")
 
     def encoder(self, steps):
-        """Turn the tuning knob: steps detents, + = clockwise (qemu-machine/src/thd74.c, GP6[10]/GP6[11]).
-        TH-D75: its encoder input is not modelled right yet, so a detent is a tap of UP / DOWN, which tunes one
-        step as the knob does."""
+        """Turn the tuning knob: steps detents, + = clockwise (qemu-machine/src/thd74.c, GP6[10]/GP6[11];
+        the TH-D75 machine plays half a quadrature cycle per detent, as its firmware counts both ENC2 edges)."""
         n = max(-64, min(64, int(steps)))
-        if n and RADIO == "d75":
-            def go(n):
-                k = "UP" if n > 0 else "DOWN"
-                for _ in range(min(abs(n), 16)):
-                    self.key(k, True); time.sleep(.12); self.key(k, False); time.sleep(.12)
-            threading.Thread(target=go, args=(n,), daemon=True).start()
-        elif n:
+        if n:
             self.hmp(f"qom-set /machine/gpio encoder {n}")
 
     # ------------------------------------------------------------------ screen
