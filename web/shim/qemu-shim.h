@@ -398,7 +398,10 @@ void timer_free(QEMUTimer *ts);
 bool timer_pending(QEMUTimer *ts);
 int64_t timer_expire_time_ns(QEMUTimer *ts);
 /* machine loop side */
-extern int64_t shim_virtual_ns;
+extern int64_t shim_virtual_ns;       /* virtual time at shim_insn_base instructions */
+extern uint64_t shim_insn_base;
+extern int64_t shim_ns_per_insn;
+int64_t shim_virtual_now(void);       /* live: includes the instructions of the current run */
 int64_t shim_next_deadline(void);      /* earliest virtual timer, INT64_MAX if none */
 void shim_run_timers(void);            /* fire expired timers (virtual and realtime) */
 extern int64_t (*shim_host_ns)(void);  /* host monotonic clock (REALTIME/HOST) */

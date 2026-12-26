@@ -42,8 +42,22 @@ static void dump_lcd(const char *path)
     fclose(f);
 }
 
+/* timed qom-set events: "SECONDS:PATH:PROP:VALUE" */
+typedef struct { double t; char *path, *prop, *val; } Ev;
+static Ev evs[256];
+static int n_ev;
+static void add_ev(const char *spec)
+{
+    char **f = g_strsplit(spec, ":", 4);
+    if (g_strv_length(f) == 4 && n_ev < 256)
+        evs[n_ev++] = (Ev){ atof(f[0]), g_strdup(f[1]), g_strdup(f[2]), g_strdup(f[3]) };
+    else fprintf(stderr, "bad event %s\n", spec);
+    g_strfreev(f);
+}
+
 int main(int argc, char **argv)
 {
+    int power = 1;
     const char *flash = NULL, *out = "lcd.ppm", *mach = "thd74", *wout = NULL;
     double secs = 10;
     int64_t ns_per_insn = 4;
@@ -55,6 +69,8 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-w") && i + 1 < argc) wout = argv[++i];
         else if (!strcmp(argv[i], "-n") && i + 1 < argc) ns_per_insn = atoll(argv[++i]);
         else if (!strcmp(argv[i], "-d")) dump = 1;
+        else if (!strcmp(argv[i], "-e") && i + 1 < argc) add_ev(argv[++i]);
+        else if (!strcmp(argv[i], "-P")) power = 0;
         else if (!strcmp(argv[i], "-v")) qemu_loglevel = LOG_UNIMP | LOG_GUEST_ERROR;
         else flash = argv[i];
     }
@@ -75,18 +91,42 @@ int main(int argc, char **argv)
     if (!ms) { fprintf(stderr, "unknown machine %s\n", mach); return 1; }
     if (dump) shim_memory_dump(stderr);
     ArmCpu *cpu = shim_cpu->core;
+    shim_ns_per_insn = ns_per_insn;
+    if (getenv("THD7X_PCTRACE")) { cpu->trace = 2; cpu->trace_fp = stdout; }
+    if (power) {          /* as the panel: hold the power key 0.5 s .. 2.5 s */
+        add_ev("0.5:/machine/gpio:in0:0x0800a080");
+        add_ev("2.5:/machine/gpio:in0:0x8800a080");
+    }
 
     int64_t end = (int64_t)(secs * 1e9);
     int64_t idle_ns = 0;
     double t0 = wall();
     while (shim_virtual_ns < end) {
         int64_t dl = shim_next_deadline();
+        for (int i = 0; i < n_ev; i++) {
+            int64_t et = (int64_t)(evs[i].t * 1e9);
+            if (evs[i].path && et <= shim_virtual_ns) {
+                char *err = NULL;
+                if (!shim_qom_set(evs[i].path, evs[i].prop, evs[i].val, &err)) fprintf(stderr, "qom-set: %s\n", err);
+                g_free(evs[i].path); evs[i].path = NULL;
+            } else if (evs[i].path && et < dl) {
+                dl = et;
+            }
+        }
         int64_t lim = MIN(dl, end);
         int64_t budget = (lim - shim_virtual_ns) / ns_per_insn;
         if (budget < 1) budget = 1;
         if (budget > 200000) budget = 200000;
+        static long long trace_at = -2;
+        if (trace_at == -2) { const char *e = getenv("THD7X_TRACE_AT"); trace_at = e ? atoll(e) : -1; }
+        if (trace_at >= 0 && (long long)cpu->insns + budget > trace_at && !cpu->trace) {
+            if ((long long)cpu->insns < trace_at) budget = trace_at - cpu->insns;
+            else { cpu->trace = 1; cpu->trace_fp = stdout; budget = 300; trace_at = -1; }
+        } else if (cpu->trace == 1) { cpu->trace = 0; }
+        shim_insn_base = cpu->insns;
         uint64_t n = arm_run(cpu, budget);
         shim_virtual_ns += n * ns_per_insn;
+        shim_insn_base = cpu->insns;
         if (cpu->halted && (int64_t)n < budget) {          /* WFI: jump to the next timer */
             int64_t to = MIN(dl, end);
             if (to > shim_virtual_ns) { idle_ns += to - shim_virtual_ns; shim_virtual_ns = to; }

@@ -51,6 +51,7 @@ struct ArmCpu {
     int irq_line, fiq_line;
     int halted;               /* in WFI */
     int pending;              /* re-check exceptions before the next insn */
+    int stop_req;             /* host: leave arm_run after this insn */
 
     uint64_t insns;           /* executed instructions */
 

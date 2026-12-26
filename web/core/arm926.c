@@ -1135,6 +1135,7 @@ static void trace_state(ArmCpu *c)
 {
     FILE *f = c->trace_fp;
     int i;
+    if (c->trace == 2) { fprintf(f, "%08x\n", c->r[15]); return; }
     fprintf(f, "%08x", c->r[15]);
     for (i = 0; i < 15; i++)
         fprintf(f, " %08x", c->r[i]);
@@ -1188,6 +1189,7 @@ uint64_t arm_run(ArmCpu *c, uint64_t n)
         c->r[15] = g_npc;
         c->insns++;
         done++;
+        if (c->stop_req) { c->stop_req = 0; break; }
         continue;
     pabt:
         c->exc = 0;

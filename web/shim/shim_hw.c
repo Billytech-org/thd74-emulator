@@ -6,7 +6,15 @@
 
 /* ---------------------------------------------------------------- clocks and timers */
 int64_t shim_virtual_ns;
+uint64_t shim_insn_base;
+int64_t shim_ns_per_insn = 4;
 time_t shim_rtc_base;
+CPUState *shim_cpu;
+int64_t shim_virtual_now(void)
+{
+    if (!shim_cpu) return shim_virtual_ns;
+    return shim_virtual_ns + (int64_t)(shim_cpu->core->insns - shim_insn_base) * shim_ns_per_insn;
+}
 static int64_t host_ns_default(void)
 {
 #ifdef SHIM_NO_FILES
@@ -22,7 +30,7 @@ static QEMUTimer *timers;      /* pending timers, sorted by expire_time per cloc
 
 int64_t qemu_clock_get_ns(QEMUClockType type)
 {
-    if (type == QEMU_CLOCK_VIRTUAL || type == QEMU_CLOCK_VIRTUAL_RT) return shim_virtual_ns;
+    if (type == QEMU_CLOCK_VIRTUAL || type == QEMU_CLOCK_VIRTUAL_RT) return shim_virtual_now();
     return shim_host_ns();
 }
 
@@ -56,6 +64,7 @@ void timer_mod_ns(QEMUTimer *ts, int64_t t)
     for (pp = &timers; *pp && (*pp)->expire_time <= t; pp = &(*pp)->next) { }
     ts->next = *pp;
     *pp = ts;
+    if (shim_cpu) shim_cpu->core->stop_req = 1;     /* the run loop recomputes its budget */
 }
 void timer_mod(QEMUTimer *ts, int64_t t) { timer_mod_ns(ts, t * ts->scale); }
 void timer_mod_anticipate(QEMUTimer *ts, int64_t t)
@@ -81,7 +90,7 @@ void shim_run_timers(void)
         QEMUTimer *t, *due = NULL;
         int64_t host = -1;
         for (t = timers; t; t = t->next) {
-            int64_t now = (t->type == QEMU_CLOCK_VIRTUAL || t->type == QEMU_CLOCK_VIRTUAL_RT) ? shim_virtual_ns
+            int64_t now = (t->type == QEMU_CLOCK_VIRTUAL || t->type == QEMU_CLOCK_VIRTUAL_RT) ? shim_virtual_now()
                           : (host < 0 ? (host = shim_host_ns()) : host);
             if (t->expire_time <= now) { due = t; break; }
         }
@@ -101,7 +110,7 @@ time_t mktimegm(struct tm *tm)
     if (m > 1 && ((y % 4 == 0 && y % 100 != 0) || y % 400 == 0)) days++;
     return (time_t)(days * 86400 + tm->tm_hour * 3600 + tm->tm_min * 60 + tm->tm_sec);
 }
-static time_t now_secs(void) { return shim_rtc_base + shim_virtual_ns / 1000000000LL; }
+static time_t now_secs(void) { return shim_rtc_base + shim_virtual_now() / 1000000000LL; }
 void qemu_get_timedate(struct tm *tm, time_t offset)
 {
     time_t t = now_secs() + offset;
@@ -365,7 +374,6 @@ void shim_rom_reset(void)
 }
 
 /* ---------------------------------------------------------------- CPU */
-CPUState *shim_cpu;
 static ArmCpu the_core;
 static void cpu_irq_in(void *opaque, int n, int level)
 {
