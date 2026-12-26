@@ -28,8 +28,8 @@ VIAddVersionKey "LegalCopyright" "TH-D74 emulator contributors; MIT, GPL-2.0-or-
 VIAddVersionKey "Comments" "Not affiliated with JVCKENWOOD Corporation"
 
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TITLE "TH-D74 emulator ${VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "This installs an emulator of the Kenwood TH-D74 handheld transceiver for your Windows user account (no administrator rights needed): QEMU with the TH-D74 machine, the DSP simulator, and the front panel, which opens in your browser.$\r$\n$\r$\nIt contains nothing from Kenwood. After installation it asks for your own copy of Kenwood's V1.11 firmware updater.$\r$\n$\r$\nNot affiliated with JVCKENWOOD Corporation."
+!define MUI_WELCOMEPAGE_TITLE "TH-D74 and TH-D75 emulator ${VERSION}"
+!define MUI_WELCOMEPAGE_TEXT "This installs emulators of the Kenwood TH-D74 and TH-D75 handheld transceivers for your Windows user account (no administrator rights needed): QEMU with the TH-D74 and TH-D75 machines, the DSP simulator, and the front panel, which opens in your browser.$\r$\n$\r$\nIt contains nothing from Kenwood. After installation it asks for your own copy of Kenwood's firmware updater (TH-D74 V1.11, TH-D75 V1.03).$\r$\n$\r$\nNot affiliated with JVCKENWOOD Corporation."
 !insertmacro MUI_PAGE_WELCOME
 !define MUI_LICENSEPAGE_TEXT_TOP "LICENSE, NOTICE, the bundled third-party software and the source offer:"
 !insertmacro MUI_PAGE_LICENSE "${TEXTS}\licence-page.txt"
