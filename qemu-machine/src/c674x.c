@@ -31,6 +31,10 @@ const char *c674x_mn_name(int mn)
 
 static inline uint8_t *ram_ptr(C674x *c, uint32_t addr, int size)
 {
+    uintptr_t e = c->pg[addr >> 16];
+    if (e && (addr & 0xffff) + size <= 0x10000) {
+        return (uint8_t *)(e + addr);
+    }
     int l = c->mem.last;
     uint32_t off = addr - c->mem.ram[l].base;
 

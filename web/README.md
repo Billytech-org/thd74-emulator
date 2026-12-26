@@ -234,3 +234,28 @@ the earliest due cycle (71.8 G), packet-cache tags in a separate array (69.4 G, 
 pend()/commit() costs more than it saves at ~4.5 pending entries.
 Chromium (pages rebuilt from 14b311f, load 8-12): sound D74 0.62x, D75 0.55x; the iteration 7 D75 page back to back on the
 same host: 0.53x. The gain is real in instruction counts but within the noise of wall-clock sound speed here.
+
+### Iteration 9: the benchmark with the squelch open, a RAM page table
+
+The live benchmark of iteration 8 (`-A tone.raw@5` alone) never opened the squelch: the tone went into the DSP but the
+radio saw no signal, so the speaker stayed silent and the receive audio path did not run. The Node lock-step test opens it
+by setting the signal-level ADC (`/machine/adc ch6 = 0x20`) while the tone plays; thd7x-lite does the same with timed
+events. The benchmark to use from now on (the speaker shows the tone at RMS 7453 from t=5 s to t=9 s):
+
+    thd7x-lite r75.bin -M thd75 -t 10 -g thd74-dsp.sim=on -A tone.raw@5 \
+        -e 5:/machine/adc:ch6:0x20 -e 9:/machine/adc:ch6:0x80 -S spk.raw
+
+With a signal the DSP does ~20 % more work: 313 M DSP instructions in 137 M packets per 10 s (squelch closed: 258 M / 121 M);
+the DSP is still idle 92 % of its 2.78 G cycles. Whole process: 79.87 G host instructions (squelch closed: 68.78 G).
+
+Profiling build option `-DPCSTAT` (`PCSTAT_OUT=file`): execute packets per DSP address plus the DSP's counters at exit.
+Findings: no polling loop (the hottest block is control code with calls, 1.2 M passes per 10 s); 22.4 M cycles per 10 s go
+through the general `step()` (12.4 % of the process), of which 12.1 M are SPLOOP loading cycles (first iteration) and 6.1 M
+drain cycles with program fetch; `run_kernel()` takes only the steady state. That is the next target.
+
+Kept: a 64 KB page table for the DSP's RAM ranges (`pg[]`, built in `c674x_init()`, pages wholly inside one range; anything
+else takes the old lookup). Squelch open 79.87 -> 79.25 G, squelch closed 68.78 -> 68.22 G, DSP replay 19.63 -> 19.42 G;
+speaker output byte-identical in both benchmarks, replay memory identical, C674x suite identical.
+Tried and dropped (speaker identical, slower): delay-0 writes in their own batch beside the general queue (72.0 G squelch
+closed), the same with the general queue kept sorted by due cycle (72.0 G); the out-of-line `pend()` and `wr32()` cost more
+than the scan they save. `-O3` for the wasm build: zig cc gives the same module as `-O2`.

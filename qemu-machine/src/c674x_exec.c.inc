@@ -823,6 +823,24 @@ __attribute__((destructor)) static void mn_dump(void)
     if (f) fclose(f);
 }
 #endif
+#ifdef PCSTAT
+/* execute packets per address (run_plain and step) and the DSP's counters,
+ * dumped at exit to $PCSTAT_OUT */
+static unsigned long pc_hist[1 << 20];
+static C674x *pc_cpu;
+__attribute__((destructor)) static void pc_dump(void)
+{
+    FILE *f = fopen(getenv("PCSTAT_OUT") ? getenv("PCSTAT_OUT") : "/dev/null", "w");
+    if (f && pc_cpu) fprintf(f, "# cycle %llu insns %llu packets %llu nop_cycles %llu idle_cycles %llu ints %llu\n",
+        (unsigned long long)pc_cpu->cycle, (unsigned long long)pc_cpu->insns, (unsigned long long)pc_cpu->packets,
+        (unsigned long long)pc_cpu->nop_cycles, (unsigned long long)pc_cpu->idle_cycles, (unsigned long long)pc_cpu->ints_taken);
+    for (int i = 0; f && i < (1 << 20); i++) if (pc_hist[i]) fprintf(f, "%lu %05x\n", pc_hist[i], i << 1);
+    if (f) fclose(f);
+}
+#define PC_COUNT(c, pc) (pc_cpu = (c), pc_hist[((pc) >> 1) & 0xfffff]++)
+#else
+#define PC_COUNT(c, pc) ((void)0)
+#endif
 static int exec_insn(C674x *c, const C6xInsn *in, uint32_t next_pc)
 {
     int s = in->side;
@@ -1913,6 +1931,8 @@ static void step(C674x *c)
     unsigned mask = 0, epf = 0;
     bool mem_ok;
 
+    PC_COUNT(c, c->pc);
+
     if (c->sp.loading || c->sp.reloaded || !c->sp.active) {
         c->sp.kvalid = 0;                       /* run_kernel()'s lists may change */
     }
@@ -2150,6 +2170,18 @@ void c674x_init(C674x *c, const C6xMem *mem)
     c->fpcache_mask = 8191;
     c->fpcache = calloc(c->fpcache_mask + 1, sizeof(C6xFP));
     c->epcache = calloc(C6X_EPC_SIZE, sizeof(C6xEPC));
+    c->pg = calloc(1 << 16, sizeof(uintptr_t));
+    for (int i = 0; i < c->mem.nram; i++) {
+        uint32_t b = c->mem.ram[i].base, sz = c->mem.ram[i].size;
+        for (uint32_t a = (b + 0xffff) & ~0xffffu; a >= b && a - b + 0x10000 <= sz && a - b + 0x10000 > a - b; a += 0x10000) {
+            if (!c->pg[a >> 16]) {                  /* the first range wins, as in the scan */
+                c->pg[a >> 16] = (uintptr_t)c->mem.ram[i].host + (a - b) - a;
+            }
+            if (a == 0xffff0000u) {
+                break;
+            }
+        }
+    }
     c674x_flush_decode(c);
 }
 
@@ -2296,6 +2328,7 @@ static void run_plain(C674x *c, uint64_t end)
         C6xEPC *e = &c->epcache[epc_hash(pc)];
         if (e->pc == pc) {
             int nops = 0;
+            PC_COUNT(c, pc);
             c->packets++;
             for (int j = 0; j < e->k; j++) {
                 const C6xInsn *in = &e->in[j];

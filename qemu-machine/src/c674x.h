@@ -211,6 +211,8 @@ typedef struct C674x {
     uint32_t fpcache_mask;
     /* run_plain()'s execute packets: pc -> copies of their instructions */
     struct C6xEPC *epcache;
+    /* RAM pages of 64 KB wholly inside one mem.ram range: host - base, 0 if not */
+    uintptr_t *pg;
 
     /* data watch: watch() is called for loads and stores in [watch_lo, watch_hi) */
     uint32_t watch_lo, watch_hi;
