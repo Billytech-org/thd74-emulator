@@ -77,6 +77,7 @@ static void arm_idle_hint(ArmCpu *cpu)
 int main(int argc, char **argv)
 {
     int power = 1, idle = 1;
+    const char *card = NULL;
     const char *flash = NULL, *out = "lcd.ppm", *mach = "thd74", *wout = NULL;
     double secs = 10;
     int64_t ns_per_insn = 4;
@@ -91,6 +92,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-e") && i + 1 < argc) add_ev(argv[++i]);
         else if (!strcmp(argv[i], "-P")) power = 0;
         else if (!strcmp(argv[i], "-I")) idle = 0;
+        else if (!strcmp(argv[i], "-c") && i + 1 < argc) card = argv[++i];
         else if (!strcmp(argv[i], "-v")) qemu_loglevel = LOG_UNIMP | LOG_GUEST_ERROR;
         else flash = argv[i];
     }
@@ -104,6 +106,17 @@ int main(int argc, char **argv)
     if (fread(img, 1, sz, f) != (size_t)sz) { perror("read"); return 1; }
     fclose(f);
     shim_drive_attach(IF_PFLASH, 0, img, sz, "flash");
+    if (card) {                     /* microSD card image: changes stay in memory (not written back) */
+        FILE *cf = fopen(card, "rb");
+        if (!cf) { perror(card); return 1; }
+        fseek(cf, 0, SEEK_END);
+        long cs = ftell(cf);
+        fseek(cf, 0, SEEK_SET);
+        uint8_t *cd = g_malloc(cs);
+        if (fread(cd, 1, cs, cf) != (size_t)cs) { perror("card"); return 1; }
+        fclose(cf);
+        shim_drive_attach(IF_SD, 0, cd, cs, "card");
+    }
     for (int i = 0; i < 3; i++) shim_serial[i] = shim_chardev_host("serial", serial_out, (void *)(intptr_t)i);
     shim_rtc_base = time(NULL);
 
