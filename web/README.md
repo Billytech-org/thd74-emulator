@@ -147,3 +147,32 @@ P = 1, 5, 20 ms all work (speaker RMS 7455 / 7412 / 7412 with the tone, unsplit 
 157 bytes ARM->DSP and 3-12 KB DSP->ARM in 20 s. Outside the window the DSP wrote 28000 times to 0xC3D20000-0xC3D3FFFF and read
 26 times at 0xC2A0xxxx / 0xC3B2xxxx: those pages must join the merged set (or the writes go by message) before a real split.
 Expected gain: the DSP gets a whole thread instead of ~46 % of one (wasm DSP alone: ~0.62x real time in Node).
+
+### The DSP in a second worker (iteration 6: the default with sound on)
+
+With `dsp:true` the engine worker starts a second worker for the DSP (a copy of itself, from a blob of its own text:
+`build.py` wraps the script in `thd7xWorker()`, because under file:// a worker may not start one from the page's blob URL).
+No SharedArrayBuffer and no special headers. The ARM worker makes the machine with a remote DSP (`e_load(..., dsp = 2)`,
+`thd74_dsp_lite_remote` in `thd74_dsp.c`); the DSP worker runs only the C674x and its megamodule devices (`e_dspw_*` in
+`web/lite/engine.c`) on its own copies of four windows: shared RAM (128 KiB), the DSP program's DDR window (0xC2000000,
+640 KiB) and the two DDR pages it reads (0xC2A00000, 0xC3B20000, 64 KiB each). One message is in flight at a time; the
+ARM worker sends the next after its next 5 ms run slice:
+* ARM -> DSP: `R` reset released (entry, CHIPSIG, L2 and the windows), `H` held in reset, `M` changed bytes of a window,
+  `S`/`C` CHIPSIG bits the ARM set/cleared (in order), `X` the two device registers the DSP program reads (0x01C14128,
+  0x01E26010), `T` the DSP cycle to run to (the ARM's virtual time) and the speaker gate.
+* DSP -> ARM: `M` changed bytes, then `S`/`C`/`W` in order (CHIPSIG set/clear, a write outside the windows: the DSP writes
+  0xC3D20000-0xC3D3FFFF about 1400 times a second), then `Q` (its cycle, cycles given up).
+* The memory diffs go before the CHIPSIG writes of the same message, and a message is made when it is taken, so a mailbox is
+  complete when its interrupt arrives. A byte both sides changed keeps the ARM's value (the later one in guest time).
+* The DSP worker runs up to the ARM's time; more than 100 ms behind, it gives the excess up (as the threaded QEMU build).
+  It posts its sound straight to the page; `rx`/`mic` go to it. `stat` adds `dspWorker` and `dspGivenMs`.
+* `{t:'load', dsp:true, dspLocal:true}` keeps the DSP in the same worker (the iteration 3-5 way), also the fallback when a
+  worker cannot start another.
+
+Measured (this host, load 9-13): Node lock-step test (`web/tests/node_dsp2.mjs ENGINE.wasm READY.bin 17 2 tone.raw@14`),
+TH-D75 V1.03, rx tone from 14 s: speaker RMS 0 / 7310 / 7455 (DSP in the same instance, mode 1: 0 / 7281 / 7455);
+2332 messages in 12 s cost the DSP side 0.53 s of 20.9 s (2.5 %); the DSP itself ran at 0.57x real time. Chromium
+(`chromium_sound.py`, 30 s): TH-D75 radio 1.004x real time, sound 0.47x (iteration 5: 0.33-0.43x), rx tone RMS 4670;
+TH-D74 radio 0.987x, sound 0.50x (iteration 5: 0.23x), rx tone RMS 6431. The DSP core is now the only limit for 1.0x.
+Tried this iteration and dropped: `-msimd128` (2 % on the DSP replay in Node, within noise); skipping `commit()` until the
+earliest due cycle (+5 % host instructions on the replay).
