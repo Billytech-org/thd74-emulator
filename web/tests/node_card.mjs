@@ -74,9 +74,17 @@ w.ctx.clearInterval && w.send({ t: 'pause' });
 const w2 = startWorker();
 w2.send({ t: 'load', image: image.buffer.slice(image.byteOffset, image.byteOffset + image.length), card: { chunks } });
 await w2.wait(m => m.t === 'ready', 60000);
-w2.send({ t: 'pause' });
+w2.send({ t: 'speed', max: true });
+for (;;) {
+  const s = await w2.wait(m => m.t === 'stat', 60000);
+  if (s.vtime >= secs) break;
+}
 w2.send({ t: 'save' });
 const s2 = await w2.wait(m => m.t === 'saved', 30000);
-console.log(`reloaded card: ${(s2.card || []).length} chunks marked written after load (expected 0 before the radio writes)`);
+const merged = new Map(chunks);
+for (const [i, b] of s2.card || []) merged.set(i, b);
+const ents2 = rootEntries([...merged]);
+console.log(`second radio on the saved card: ${(s2.card || []).length} chunks rewritten, root entries ${ents2.length}`);
+if (ents2.length !== ents.length || ents2.some((e, i) => e[0] !== ents[i][0])) { console.log('FAIL: the root directory changed on the second run'); ok = false; }
 console.log(ok ? 'PASS' : 'FAIL');
 process.exit(ok ? 0 : 1);
