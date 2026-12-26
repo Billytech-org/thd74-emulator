@@ -1083,9 +1083,16 @@ static void exec_thumb(ArmCpu *c, uint32_t insn)
         g_npc = t;
         return;
     }
-    case 30:
+    case 30: {
+        /* like QEMU: a BL/BLX prefix followed by its suffix runs as one instruction */
+        uint32_t nx;
         c->r[14] = pc4 + ((int32_t)(insn << 21) >> 9);
+        if (((g_pc + 2) & 0xfff) && fetch(c, g_pc + 2, &nx, 2) && ((nx >> 11) == 31 || ((nx >> 11) == 29 && !(nx & 1)))) {
+            g_pc += 2;
+            exec_thumb(c, nx);
+        }
         return;
+    }
     default: {
         uint32_t t = c->r[14] + ((insn & 0x7ff) << 1);
         c->r[14] = (g_pc + 2) | 1;
