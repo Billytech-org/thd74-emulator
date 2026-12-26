@@ -274,7 +274,25 @@ typedef struct RTCState RTCState;
 void qemu_system_shutdown_request(int reason);
 
 /* sockets: none in the lite build (the page never connects anywhere) */
-#ifndef SHIM_NO_SOCKETS
+#if defined(__wasi__)
+/* WASI: the web build never opens sockets; these keep the desktop audio-socket code compiling, inert */
+#include <sys/socket.h>
+#include <netinet/in.h>
+#ifndef SOL_SOCKET
+#define SOL_SOCKET 1
+#endif
+#ifndef SO_RCVBUF
+#define SO_RCVBUF 8
+#endif
+#ifndef TCP_NODELAY
+#define TCP_NODELAY 1
+#endif
+static inline int shim_sock_fail(void) { errno = ENOSYS; return -1; }
+#define setsockopt(...) shim_sock_fail()
+#define connect(...) shim_sock_fail()
+#define inet_pton(...) 0
+#define inet_aton(...) 0
+#elif !defined(SHIM_NO_SOCKETS)
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
