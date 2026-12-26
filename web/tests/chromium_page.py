@@ -82,8 +82,10 @@ with sync_playwright() as p:
     check(len(s['images']) > 0, f"after reload the image is still there: {s['images']}")
     # the microSD card (on by default): the blank card and what the radio wrote are kept in IndexedDB
     nchunks = pg.evaluate('''() => new Promise(ok => { const r = indexedDB.open('thd7x-emulator');
-        r.onsuccess = () => { const db = r.result; if (!db.objectStoreNames.contains('card')) return ok(-1);
-          const q = db.transaction('card').objectStore('card').count(); q.onsuccess = () => ok(q.result); }; })''')
+        r.onsuccess = () => { const q = r.result.transaction('images').objectStore('images').getAllKeys();
+          q.onsuccess = () => ok(q.result.filter(k => String(k).includes('/card/')).length); }; })''')
+    check(pg.evaluate("() => new Promise(ok => { const r = indexedDB.open('thd7x-emulator'); r.onsuccess = () => ok(r.result.version); })") == 1,
+          'IndexedDB still version 1 (pages from before the card open it)')
     check(nchunks > 0, f'microSD card kept in IndexedDB ({nchunks} chunks of 64 KB)')
     nonfile = [u for u in reqs if not u.startswith(('file:', 'blob:', 'data:'))]
     check(not nonfile, f'no network requests ({nonfile[:3]})')

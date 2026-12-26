@@ -24,33 +24,26 @@ let audioRate = 48000, engine = {};   // engine: the worker's last stat (speed, 
 let audioLevel = 0;            // speaker RMS (s16), smoothed over the last audio messages
 
 // ------------------------------------------------------------------------------------------------ IndexedDB
-// 'images': the imported images with their settings; 'card' (version 2): the radio's microSD card in 64 KB chunks,
-// keys "d74/INDEX" (one card per radio, kept when an image is reset or deleted)
+// one store, 'images': the imported images with their settings ({id: "d74/NAME", radio, ...}), and the radio's microSD
+// card in 64 KB chunks ({id: "d74/card/INDEX", card: "d74", data}; no 'radio' field, so image lists skip them and pages
+// from before the card still open the same database). One card per radio, kept when an image is reset or deleted.
 const DB = new Promise((ok, bad) => {
-  const r = indexedDB.open('thd7x-emulator', 2);
-  r.onupgradeneeded = () => {
-    const names = r.result.objectStoreNames;
-    if (!names.contains('images')) r.result.createObjectStore('images', { keyPath: 'id' });
-    if (!names.contains('card')) r.result.createObjectStore('card');
-  };
+  const r = indexedDB.open('thd7x-emulator', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('images', { keyPath: 'id' });
   r.onsuccess = () => ok(r.result); r.onerror = () => bad(r.error);
 });
-const tx = async (mode, fn, store = 'images') => { const db = await DB; return new Promise((ok, bad) => {
-  const t = db.transaction(store, mode), s = t.objectStore(store), r = fn(s);
+const tx = async (mode, fn) => { const db = await DB; return new Promise((ok, bad) => {
+  const t = db.transaction('images', mode), s = t.objectStore('images'), r = fn(s);
   t.oncomplete = () => ok(r && r.result); t.onerror = () => bad(t.error); }); };
 // microSD card: on unless ?card=0 (or localStorage thd7x-card = 0)
 const CARD = !/[?&#]card=0\b/.test(location.href) && (() => { try { return localStorage.getItem('thd7x-card') !== '0'; } catch (e) { return true; } })();
-const CARD_KEYS = IDBKeyRange.bound(`${RADIO}/`, `${RADIO}/\uffff`);
-async function cardLoad() {
-  const keys = await tx('readonly', s => s.getAllKeys(CARD_KEYS), 'card');
-  const vals = await tx('readonly', s => s.getAll(CARD_KEYS), 'card');
-  return keys.map((k, i) => [+String(k).split('/')[1], vals[i]]);
-}
-const cardPut = chunks => tx('readwrite', s => { for (const [i, b] of chunks) s.put(b, `${RADIO}/${i}`); }, 'card');
+const CARD_KEYS = IDBKeyRange.bound(`${RADIO}/card/`, `${RADIO}/card/\uffff`);
+const cardLoad = async () => (await tx('readonly', s => s.getAll(CARD_KEYS))).map(r => [+r.id.split('/')[2], r.data]);
+const cardPut = chunks => tx('readwrite', s => { for (const [i, data] of chunks) s.put({ id: `${RADIO}/card/${i}`, card: RADIO, data }); });
 const dbGet = id => tx('readonly', s => s.get(id));
 const dbPut = rec => tx('readwrite', s => s.put(rec));
 const dbDel = id => tx('readwrite', s => s.delete(id));
-const dbList = () => tx('readonly', s => s.getAll());   // whole records: fine for a handful of 32 MiB images
+const dbList = () => tx('readonly', s => s.getAll());   // whole records: fine for a handful of 32 MiB images (and card chunks)
 
 // -------------------------------------------------------------------------------------------------- state
 let images = [];                 // [{name, label, kind}] of this radio

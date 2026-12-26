@@ -271,8 +271,9 @@ blank card and returns written chunks with `saved` (contract above); thd7x-lite 
 globals) PASS for the TH-D74 V1.11 and TH-D75 V1.03 images: the radio creates its folder on the blank card, `save` returns
 9 chunks, a second `save` none, the saved chunks load into a new worker; thd7x-lite with a 4 GiB card shows the SD icon.
 The pages have the card on by default (as a radio with a card in it): `web/page/backend.js` keeps it in IndexedDB
-(database version 2, store `card`, keys `d74/INDEX` / `d75/INDEX`, one card per radio, kept when an image is reset or
-deleted) and saves the chunks with the settings; `?card=0` in the address (or localStorage `thd7x-card` = 0) leaves the slot
+(the same database, version 1, store `images`: records `{id: "d74/card/INDEX", card, data}` without a `radio` field, so
+image lists skip them and pages from before the card still open the database; one card per radio, kept when an image is
+reset or deleted) and saves the chunks with the settings; `?card=0` in the address (or localStorage `thd7x-card` = 0) leaves the slot
 empty. The worker's `stat.dirty` now also means "the radio wrote to its card". chromium_page.py checks that the card is
 kept (9 chunks after the first boot on both radios).
 Script: `sh web/tests/bench_live.sh READY75.bin TONE.raw OUTDIR [REF_OPEN.raw REF_CLOSED.raw]` runs both benchmarks on a
@@ -285,5 +286,8 @@ Pages rebuilt at a938d2c (th-d74 sha256 02f92119d91aec85..., th-d75 970be315ab37
 (stock V1.11), d75 (stock V1.03 zip) and d75 (FrankenVerter V1.03, kind 'frank') PASS, each with the card kept (9 chunks);
 chromium_sound.py d74 PASS (radio 1.003x, sound 0.32x, rx tone RMS 6910) and d75 PASS (radio 0.995x, sound 0.50x, rx tone
 RMS 4607) at host load 16-20 (other jobs). The iteration 8 D74 page back to back under the same load: radio 0.998x, sound
-0.29x. Sound numbers here follow the host's load, not the code. Note: the page's IndexedDB is now version 2; an older page
-cannot open it once a new page has (the images stay; the old page would show a database error).
+0.29x. Sound numbers here follow the host's load, not the code. The card first went into a new store (database version 2); changed to
+records in the existing store so that a rollback to an older page still opens the database. Final pages (built at the
+commit after 0950a19): th-d74 sha256 d1ebfbc9121b84d6..., th-d75 0e7b4d3948f4e72b...; chromium_page.py d74, d75 stock and
+d75 FrankenVerter PASS (card kept, database still version 1); `web/tests/chromium_rollback.py NEW OLD UPDATER WORKDIR` PASS
+with the iteration 8 D74 page as OLD (it lists and starts the image; the new page finds its card again).
