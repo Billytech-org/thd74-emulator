@@ -1373,7 +1373,7 @@ static int split_setup(uint32_t (*ram)[2], uint8_t **host, int n)
  * it reads) are compared with a shadow copy and the changed bytes go to the DSP side as messages, one in
  * flight at a time: e_dsp_out (this side) -> worker -> e_dspw_in (the DSP side) -> e_dspw_out -> e_dsp_in.
  * Records: 'R' u32 entry, u32 chipsig, L2 + windows; 'H' held in reset; 'M' u32 addr, u32 len, bytes;
- * 'S' / 'C' u32 CHIPSIG bits set / cleared; 'T' u64 DSP cycle to run to, u8 speaker on; from the DSP
+ * 'S' / 'C' u32 CHIPSIG bits set / cleared; 'X' u32 addr, u32 value of a device register (rm_dev); 'T' u64 DSP cycle to run to, u8 speaker on; from the DSP
  * also 'W' u32 addr, u32 size, u32 value (a write outside the windows) and 'Q' u64 cycle, u64 cycles given up.
  * A byte both sides changed keeps the ARM's value (the ARM's change is the later one in guest time).
  */
@@ -1382,6 +1382,8 @@ int thd74_dsp_lite_remote;
 static const struct { uint32_t base, size; } rm_win[RM_NWIN] = {
     { THD74_SHRAM_BASE, 0x20000 }, { 0xC2000000u, 0xA0000 }, { 0xC2A00000u, 0x10000 }, { 0xC3B20000u, 0x10000 },
 };
+/* the devices the DSP program reads (seen: 6 reads in 20 s), their values go with every 'T' as 'X' u32 addr, u32 value */
+static const uint32_t rm_dev[] = { 0x01C14128u, 0x01E26010u };
 static struct {
     DspState *s;
     uint8_t *arm[RM_NWIN], *shadow[RM_NWIN];
@@ -1481,6 +1483,12 @@ uint8_t *thd74_dsp_remote_out(size_t *len)
         uint8_t spk = !s->aout_gate || qatomic_read(&thd74_speaker_on);
         char t = 'T';
         rm_diffs();
+        for (int i = 0; i < ARRAY_SIZE(rm_dev); i++) {
+            uint32_t v = 0;
+            address_space_read(&address_space_memory, rm_dev[i], MEMTXATTRS_UNSPECIFIED, &v, 4);
+            rm_u32('X', rm_dev[i]);
+            rm_put(&v, 4);
+        }
         rm_put(&t, 1);
         rm_put(&target, 8);
         rm_put(&spk, 1);

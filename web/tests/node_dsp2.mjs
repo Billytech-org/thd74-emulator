@@ -76,5 +76,5 @@ for (let ms = 0; ms < secs * 1000; ms++) {
   if ((ms + 1) % 1000 === 0) { sec++; console.log(`t=${sec}s speaker RMS ${sn ? Math.round(Math.sqrt(ss / sn)) : '-'} samples ${sn}`); ss = 0; sn = 0; }
 }
 console.log(`mode ${mode}: ARM ${(tA / 1000).toFixed(1)} s, DSP side ${(tD / 1000).toFixed(1)} s, ${msgs} messages, ${(bytesTo / 1024).toFixed(0)} KB to the DSP, ${(bytesFrom / 1024).toFixed(0)} KB back` +
-  (mode === 2 ? `, DSP cycle ${D.e_dspw_cycle()}, ext reads ${D.e_dspw_ext_reads()}` : ''));
+  (mode === 2 ? `, DSP cycle ${D.e_dspw_cycle()}, ext reads ${D.e_dspw_ext_reads()}, muted frames ${D.e_dspw_muted()}, CHIPSIG ops in/out(sets) ${Math.floor(D.e_dspw_ops()/1e6)}/${D.e_dspw_ops()%1e6}` : ''));
 if (outPath) fs.writeFileSync(outPath, Buffer.concat(out.map(a => Buffer.from(a.buffer))));

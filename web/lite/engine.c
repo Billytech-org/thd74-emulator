@@ -224,7 +224,10 @@ static C6xDsp *dw;
 static uint8_t *dw_l2, *dw_mem[DW_NWIN], *dw_sh[DW_NWIN];
 static bool dw_run, dw_spk = true;
 static uint32_t dw_chipsig, dw_inbox;
-static uint64_t dw_target, dw_given, dw_base, dw_ext_reads;
+static uint32_t dw_dev[8][2];
+static int dw_ndev;
+static uint64_t dw_ops_in, dw_ops_out;
+static uint64_t dw_target, dw_given, dw_base, dw_ext_reads, dw_muted;
 static int32_t dw_frame[4];
 static uint8_t *dw_out;
 static size_t dw_on, dw_cap;
@@ -252,7 +255,9 @@ static uint32_t dw_ext_read(void *o, uint32_t a, int size)
 {
     (void)o; (void)size;
     if (a == DW_CHIPSIG || a == DW_CHIPSIG + 4) return dw_chipsig;
-    dw_ext_reads++;                       /* a device the DSP side does not have: reads 0 */
+    for (int i = 0; i < dw_ndev; i++)
+        if (dw_dev[i][0] == a) return dw_dev[i][1];
+    if (dw_ext_reads++ < 16) fprintf(stderr, "dspw: ext read %08x size %d: no value\n", a, size);
     return 0;
 }
 static void dw_ext_write(void *o, uint32_t a, uint32_t v, int size)
@@ -260,6 +265,7 @@ static void dw_ext_write(void *o, uint32_t a, uint32_t v, int size)
     (void)o;
     if (a == DW_CHIPSIG) {
         dw_set(v);
+        dw_ops_out++;
         dw_u32('S', v & 0x1F);
         return;
     }
@@ -286,7 +292,7 @@ static void dw_audio_out(void *o, int slot, int ser, uint32_t v)
     int i = ser == dw->mcasp.tx_ser[0] ? 0 : 1;
     dw_frame[i * 2 + slot] = (int32_t)v;
     if (ser == dw->mcasp.tx_ser[dw->mcasp.ntx - 1] && slot == dw->mcasp.nslots - 1) {
-        if (!dw_spk) dw_frame[0] = 0;        /* the AF amplifier is off or muted */
+        if (!dw_spk) { dw_frame[0] = 0; dw_muted++; }   /* the AF amplifier is off or muted */
         lite_audio(dw_frame);
         memset(dw_frame, 0, sizeof(dw_frame));
     }
@@ -354,12 +360,23 @@ int X(e_dspw_in)(const uint8_t *p, uint32_t n)
             memcpy(&v, p, 4);
             p += 4;
             dw_set(v);
+            dw_ops_in++;
             break;
         case 'C':
             memcpy(&v, p, 4);
             p += 4;
             dw_chipsig &= ~(v & 0x1F);
+            dw_ops_in++;
             break;
+        case 'X': {
+            int i;
+            memcpy(&a, p, 4);
+            memcpy(&v, p + 4, 4);
+            p += 8;
+            for (i = 0; i < dw_ndev && dw_dev[i][0] != a; i++) {}
+            if (i < 8) { dw_dev[i][0] = a; dw_dev[i][1] = v; if (i == dw_ndev) dw_ndev++; }
+            break;
+        }
         case 'T': {
             uint64_t tg;
             memcpy(&tg, p, 8);
@@ -451,3 +468,5 @@ uint8_t *X(e_dspw_out)(void)
 uint32_t X(e_dspw_out_len)(void) { return rm_len; }
 double X(e_dspw_cycle)(void) { return dw ? (double)dw->cpu.cycle : 0; }
 double X(e_dspw_ext_reads)(void) { return (double)dw_ext_reads; }
+double X(e_dspw_ops)(void) { return dw_ops_in * 1e6 + dw_ops_out; }
+double X(e_dspw_muted)(void) { return (double)dw_muted; }
