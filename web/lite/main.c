@@ -182,12 +182,10 @@ int main(int argc, char **argv)
         long cs = ftell(cf);
         fseek(cf, 0, SEEK_SET);
         cb = shim_drive_attach_sparse(IF_SD, 0, cs, "card");
-        static uint8_t ch[SHIM_CHUNK];
+        static uint8_t ch[SHIM_CHUNK], zero[SHIM_CHUNK];
         for (uint32_t i = 0; i < cb->nchunk; i++) {
             size_t n = fread(ch, 1, SHIM_CHUNK, cf);
-            size_t z = 0;
-            while (z < n && !ch[z]) z++;
-            if (z < n) { memcpy(shim_blk_chunk(cb, i, true), ch, n); }
+            if (n && memcmp(ch, zero, n)) memcpy(shim_blk_chunk(cb, i, true), ch, n);   /* all-zero chunks stay unmade */
         }
         fclose(cf);
     }
