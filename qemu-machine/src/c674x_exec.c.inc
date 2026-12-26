@@ -2205,6 +2205,13 @@ static void skip_nops(C674x *c, uint64_t end)
  * packet that is not in the decode cache yet or spans two fetch packets, an
  * SPLOOP or SPMASK packet, deferred DP stages, IDLE, a multi-cycle NOP.
  */
+/* run_plain()'s packet cache slot: word-aligned packets spread over the
+ * whole table, a halfword-aligned one (compact code) in the other half */
+static inline uint32_t epc_hash(uint32_t pc)
+{
+    return ((pc >> 2) ^ ((pc >> 1) & 1) << 12 ^ (pc >> 15)) & (C6X_EPC_SIZE - 1);
+}
+
 static void run_plain(C674x *c, uint64_t end)
 {
     const C6xInsn **ep = c->ep;
@@ -2244,7 +2251,7 @@ static void run_plain(C674x *c, uint64_t end)
 
         uint32_t pc = c->pc;
         C6xEPC *e = prev && prev->succ && prev->succ->pc == pc ? prev->succ :
-                    &c->epcache[(pc >> 1) & (C6X_EPC_SIZE - 1)];
+                    &c->epcache[epc_hash(pc)];
         if (e->pc == pc) {
             if (prev && prev->next == pc) {
                 prev->succ = e;

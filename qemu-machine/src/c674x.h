@@ -103,7 +103,7 @@ typedef struct C6xInsn {
  * last time (used while its pc still matches).
  */
 #define C6X_EPC_MAX 4
-#define C6X_EPC_SIZE 8192
+#define C6X_EPC_SIZE 16384
 typedef struct C6xEPC {
     uint32_t pc;            /* 1 = empty */
     uint32_t next;
