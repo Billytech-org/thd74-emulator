@@ -67,7 +67,7 @@ function onWorker({ data: d }) {
   } else if (d.t === 'stat') {
     if (d.dirty) dirty = true;
     if (d.dsp && d.audioRate) audioRate = d.audioRate;
-    engine = { speed: d.speed, vtime: d.vtime, dsp: d.dsp, dspShare: d.dspShare, audioRate: d.audioRate };
+    engine = { speed: d.speed, vtime: d.vtime, dsp: d.dsp, dspShare: d.dspShare, audioRate: d.audioRate, dspWorker: d.dspWorker, dspGivenMs: d.dspGivenMs };
     if (dirty && Date.now() - lastSave > SAVE_EVERY) save();
   } else if (d.t === 'saved') {
     const rec = saving; saving = null;

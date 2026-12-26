@@ -1478,7 +1478,7 @@ uint8_t *thd74_dsp_remote_out(size_t *len)
     if (rm.inflight || !s) {
         return NULL;
     }
-    if (s->running && (rm.dirty || now - rm.last >= 5 * SCALE_MS)) {
+    if (s->running && now > rm.last && (rm.dirty || now - rm.last >= 5 * SCALE_MS)) {
         uint64_t target = muldiv64(MAX(now - rm.t0, 0), DSP_HZ, NANOSECONDS_PER_SECOND);
         uint8_t spk = !s->aout_gate || qatomic_read(&thd74_speaker_on);
         char t = 'T';

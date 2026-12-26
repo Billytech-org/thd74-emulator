@@ -25,7 +25,9 @@ for s in srcs:
 wasm = OUT / 'thd7x-engine.wasm'
 subprocess.run(CC + ['-O2', '-mexec-model=reactor', *objs, '-o', str(wasm), '-lm'], check=True)
 b64 = base64.b64encode(wasm.read_bytes()).decode()
-worker = (HERE / 'worker.js').read_text().replace('/*WASM*/', b64)
+# wrapped in a named function so that the worker can start a second copy of itself (the DSP worker) from a blob it
+# makes: under file:// a worker may not start one from the page's blob URL (origin null)
+worker = ('(function thd7xWorker() {\n' + (HERE / 'worker.js').read_text().replace('/*WASM*/', b64) + '\n})();\n')
 (OUT / 'thd7x-worker.js').write_text(worker)
 page = (HERE / 'test.html').read_text()
 assert '</script' not in worker.lower()

@@ -338,6 +338,7 @@ int X(e_dspw_in)(const uint8_t *p, uint32_t n)
             c6x_dsp_reset(dw, a);
             dw_inbox = 0;
             dw_base = dw->cpu.cycle;        /* the ARM's DSP time starts at 0 here: the cycle count runs on */
+            dw_given = 0;
             dw_target = dw->cpu.cycle;
             dw_run = true;
             break;
@@ -382,7 +383,7 @@ int X(e_dspw_in)(const uint8_t *p, uint32_t n)
             memcpy(&tg, p, 8);
             dw_spk = p[8];
             p += 9;
-            dw_target = tg + dw_base + dw_given;
+            dw_target = dw_base + tg - MIN(dw_given, dw_base + tg);   /* behind by what was given up */
             break;
         }
         default:

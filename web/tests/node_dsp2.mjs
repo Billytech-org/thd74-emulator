@@ -5,7 +5,7 @@
 //   node web/tests/node_dsp2.mjs ENGINE.wasm IMAGE SECS MODE(1|2) [TONE.raw@SECS] [OUT.raw]
 import fs from 'node:fs';
 const [wasmPath, imgPath, secsS, modeS, toneArg, outPath] = process.argv.slice(2);
-const secs = +secsS, mode = +modeS;
+const secs = +secsS, mode = +modeS, every = +(process.env.PUMP_MS || 1);
 const module = await WebAssembly.compile(fs.readFileSync(wasmPath));
 async function inst() {
   let E;
@@ -54,7 +54,7 @@ for (let ms = 0; ms < secs * 1000; ms++) {
   let t0 = performance.now();
   A.e_run(1000);
   tA += performance.now() - t0;
-  if (mode === 2) {
+  if (mode === 2 && (ms + 1) % every === 0) {
     const op = A.e_dsp_out();
     if (op) {
       const n = A.e_dsp_out_len();
@@ -76,5 +76,5 @@ for (let ms = 0; ms < secs * 1000; ms++) {
   if ((ms + 1) % 1000 === 0) { sec++; console.log(`t=${sec}s speaker RMS ${sn ? Math.round(Math.sqrt(ss / sn)) : '-'} samples ${sn}`); ss = 0; sn = 0; }
 }
 console.log(`mode ${mode}: ARM ${(tA / 1000).toFixed(1)} s, DSP side ${(tD / 1000).toFixed(1)} s, ${msgs} messages, ${(bytesTo / 1024).toFixed(0)} KB to the DSP, ${(bytesFrom / 1024).toFixed(0)} KB back` +
-  (mode === 2 ? `, DSP cycle ${D.e_dspw_cycle()}, ext reads ${D.e_dspw_ext_reads()}, muted frames ${D.e_dspw_muted()}, CHIPSIG ops in/out(sets) ${Math.floor(D.e_dspw_ops()/1e6)}/${D.e_dspw_ops()%1e6}` : ''));
+  (mode === 2 ? `, DSP cycle ${D.e_dspw_cycle()}, ext reads ${D.e_dspw_ext_reads()}, given up ${A.e_dsp_given_ms().toFixed(0)} ms, muted frames ${D.e_dspw_muted()}, CHIPSIG ops in/out(sets) ${Math.floor(D.e_dspw_ops()/1e6)}/${D.e_dspw_ops()%1e6}` : ''));
 if (outPath) fs.writeFileSync(outPath, Buffer.concat(out.map(a => Buffer.from(a.buffer))));

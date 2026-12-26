@@ -13,6 +13,9 @@ let later = [];                 // timed actions in virtual time: {at: µs, fn}
 const after = (us, fn) => { later.push({ at: E.e_virtual_us() + us, fn }); later.sort((a, b) => a.at - b.at); };
 let firstBoot = null;           // TH-D74 image without a settings store: {sum, since} until the store is written
 let dsp = false, dspShare = 1000, audN = 0, audAt = 0, audRate = 0;   // DSP on: its share of guest time (per mille), sound rate
+// the DSP in a second worker (this same script, started by itself): the two exchange the DSP's memory windows and
+// CHIPSIG as messages (thd74_dsp.c, remote DSP), one in flight; the DSP worker posts its sound to the page itself
+let dspWorker = null, dspBuf = 0, dspBufLen = 0, dspMsgs = 0, dspRole = false, D = null;
 
 function wasiImports(module) {
   // a minimal WASI: no files, no args, clock from performance.now(); everything else fails cleanly
@@ -84,6 +87,7 @@ function tick() {
   while ((maxSpeed || firstBoot || debt >= 5) && performance.now() - t0 < 12) {
     while (later.length && E.e_virtual_us() >= later[0].at) later.shift().fn();
     E.e_run(5000); ran += 5; debt -= 5;
+    if (dspWorker) dspPump();
     if (firstBoot && E.e_virtual_us() >= firstBoot.next) { firstBoot.next += 1e6; firstBootStep(); if (!firstBoot) break; }
   }
   if (rxUntil && E.e_virtual_us() >= rxUntil) { rxUntil = 0; qom('/machine/adc', 'ch6', '0x80'); }
@@ -105,13 +109,13 @@ function tick() {
       // radio itself keeps real time: below 1.0x the sound has gaps, the UI does not slow down
       if (audAt) audRate = audRate ? audRate * 0.5 + 0.5 * audN * 1000 / (now - audAt) : audN * 1000 / (now - audAt);
       audN = 0; audAt = now;
-      if (!firstBoot && !maxSpeed && speed) {
+      if (!dspWorker && !firstBoot && !maxSpeed && speed) {
         dspShare = Math.max(50, Math.min(1000, dspShare * Math.max(0.7, Math.min(1.15, speed / 1.05))));
         E.e_set_dsp_share(Math.round(dspShare));
       }
     }
     postMessage({ t: 'stat', speed, vtime: E.e_virtual_us() / 1e6, idle: E.e_idle_us() / 1e6, insns: E.e_insns(),
-                  frames, radio, firstBoot: !!firstBoot, dsp, dspShare: dsp ? Math.round(dspShare) : 0, audioRate: dsp ? Math.round(audRate) : 0, tx: !(gpio & GPIO_PTT), off: false, dirty: !!E.e_flash_dirty() });
+                  frames, radio, firstBoot: !!firstBoot, dsp, dspShare: dspWorker ? 1000 : dsp ? Math.round(dspShare) : 0, dspWorker: !!dspWorker, dspGivenMs: dspWorker ? Math.round(E.e_dsp_given_ms()) : 0, audioRate: dsp ? Math.round(audRate) : 0, tx: !(gpio & GPIO_PTT), off: false, dirty: !!E.e_flash_dirty() });
   }
 }
 
@@ -144,14 +148,84 @@ function pressPowerFor(ms) {   // as the desktop panel: hold the power key
   after(ms * 1000, () => { gpio |= GPIO_POWER; setGpio(); });
 }
 
+function dspPump() {
+  const p = E.e_dsp_out();
+  if (!p) return;
+  const n = E.e_dsp_out_len(), buf = new Uint8Array(E.memory.buffer, p, n).slice();
+  E.e_dsp_sent();
+  dspMsgs++;
+  dspWorker.postMessage({ t: 'dsp-msg', buf }, [buf.buffer]);
+}
+function dspReply({ data: m }) {
+  if (m.t === 'dsp-reply') {
+    if (m.buf.length > dspBufLen) { dspBufLen = m.buf.length + 65536; dspBuf = E.e_alloc(dspBufLen); }
+    new Uint8Array(E.memory.buffer, dspBuf, m.buf.length).set(m.buf);
+    E.e_dsp_in(dspBuf, m.buf.length);     // the next message goes after the next run slice (tick): no ping-pong
+  } else if (m.t === 'audio') {
+    audN += m.pcm.length;
+    postMessage(m, [m.pcm.buffer]);
+  } else postMessage(m);
+}
+function startDspWorker() {
+  try {
+    // build.py wraps this script in thd7xWorker(): its own text makes the second worker's blob
+    const src = typeof thd7xWorker === 'function' ? '(' + thd7xWorker.toString() + ')();\n' : null;
+    const w = new Worker(src ? URL.createObjectURL(new Blob([src], { type: 'text/javascript' })) : self.location.href);
+    w.onmessage = dspReply;
+    w.onerror = e => { postMessage({ t: 'error', text: 'DSP worker: ' + (e.message || 'failed') }); };
+    w.postMessage({ t: 'dsp-role' });
+    return w;
+  } catch (e) {
+    return null;            // no nested workers here: the DSP shares this worker's thread
+  }
+}
+async function instantiate() {
+  const bin = Uint8Array.from(atob(WASM_B64), c => c.charCodeAt(0));
+  const module = await WebAssembly.compile(bin);
+  const X = (await WebAssembly.instantiate(module, wasiImports(module))).exports;
+  return X;
+}
+// the DSP worker's side: run the DSP to the ARM's time, reply with its changes, post the sound to the page
+let dspQueue = Promise.resolve();
+function dspRoleMessage(d) {
+  if (d.t === 'dsp-msg') {
+    const n = d.buf.length;
+    if (n > dspBufLen) { dspBufLen = n + 65536; dspBuf = D.e_alloc(dspBufLen); }
+    new Uint8Array(D.memory.buffer, dspBuf, n).set(d.buf);
+    if (D.e_dspw_in(dspBuf, n)) throw new Error('DSP worker: bad message');
+    D.e_dspw_run(1e9);
+    const na = D.e_audio_take();
+    if (na) {
+      const pcm = new Int16Array(D.memory.buffer, D.e_audio(), na).slice();
+      postMessage({ t: 'audio', rate: 48000, pcm }, [pcm.buffer]);
+    }
+    const rp = D.e_dspw_out(), rn = D.e_dspw_out_len(), buf = new Uint8Array(D.memory.buffer, rp, rn).slice();
+    postMessage({ t: 'dsp-reply', buf }, [buf.buffer]);
+  } else if (d.t === 'rx' || d.t === 'mic') {
+    const max = D.e_ain_max();
+    for (let i = 0; i < d.pcm.length; i += max) {
+      const n = Math.min(max, d.pcm.length - i);
+      new Int16Array(D.memory.buffer, D.e_ain_buf(), n).set(d.pcm.subarray(i, i + n));
+      D.e_ain_push(n);
+    }
+  }
+}
+
 onmessage = async ({ data: d }) => {
+  if (d.t === 'dsp-role' || dspRole) {
+    // messages are handled in order even while the wasm is still being made
+    dspQueue = dspQueue.then(async () => {
+      if (d.t === 'dsp-role') { dspRole = true; D = E = await instantiate(); D._initialize?.(); return; }
+      dspRoleMessage(d);
+    }).catch(e => postMessage({ t: 'error', text: String(e && e.message || e) }));
+    if (d.t === 'dsp-role') dspRole = true;
+    return;
+  }
   try {
     switch (d.t) {
     case 'load': {
       if (E) throw new Error('already loaded: start a new worker for another image');
-      const bin = Uint8Array.from(atob(WASM_B64), c => c.charCodeAt(0));
-      const module = await WebAssembly.compile(bin);
-      E = (await WebAssembly.instantiate(module, wasiImports(module))).exports;
+      E = await instantiate();
       E._initialize?.();
       // settings (if any) is the flash as the firmware last wrote it; else the image
       const src = new Uint8Array(d.settings || d.image);
@@ -162,7 +236,9 @@ onmessage = async ({ data: d }) => {
       const hdr = String.fromCharCode(...src.subarray(0x200080, 0x200087));
       radio = d.machine === 'thd75' || d.machine === 'thd74' ? d.machine : hdr === 'EX-5210' ? 'thd75' : 'thd74';
       dsp = !!d.dsp;
-      const rc = E.e_load(p, src.length, radio === 'thd75' ? 1 : 0, d.dsp ? 1 : 0);   // DSP (sound) only when asked: it costs speed
+      // DSP (sound) only when asked: it costs speed. In a second worker unless {dspLocal: true} or none can be made
+      if (dsp && !d.dspLocal) dspWorker = startDspWorker();
+      const rc = E.e_load(p, src.length, radio === 'thd75' ? 1 : 0, dspWorker ? 2 : d.dsp ? 1 : 0);
       if (rc) throw new Error('the image does not start (code ' + rc + ')');
       if (radio === 'thd74' && storeType(src) === null) {
         firstBoot = { sum: 0, since: 0, next: 1e6 };
@@ -202,6 +278,16 @@ onmessage = async ({ data: d }) => {
     case 'rx': case 'mic': {
       if (!dsp || !d.pcm || !d.pcm.length) break;
       const pcm = d.pcm instanceof Int16Array ? d.pcm : new Int16Array(d.pcm);
+      if (dspWorker) {
+        // the DSP worker queues it (at most 2 s); the squelch here follows the same estimate
+        dspWorker.postMessage({ t: d.t, pcm }, [pcm.buffer]);
+        if (d.t === 'rx') {
+          const now = E.e_virtual_us(), end = Math.max(rxUntil ? rxUntil - 200000 : now, now);
+          if (!rxUntil) qom('/machine/adc', 'ch6', '0x20');
+          rxUntil = Math.min(end + pcm.length * 1e6 / 48000, now + 2e6) + 200000;
+        }
+        break;
+      }
       const max = E.e_ain_max();
       let queued = 0;
       for (let i = 0; i < pcm.length; i += max) {
