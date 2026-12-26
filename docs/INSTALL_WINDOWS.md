@@ -35,6 +35,10 @@ pages are the same with Windows' own styling.)
 The Start menu gets a **TH-D74 Emulator** folder with *TH-D74 Emulator*, *Import Kenwood updater* and
 *Uninstall TH-D74 Emulator*; the Desktop gets the first two if you kept that component.
 
+The same installation runs the **TH-D75** too (from 0.2.0): *TH-D75 Emulator* and *Import Kenwood TH-D75 updater*
+in the same Start menu folder, *TH-D75 Emulator* on the Desktop. It takes Kenwood's TH-D75 V1.03 updater, the `.exe`
+or the `.zip` it is downloaded in (stock, or patched by FrankenVerter), keeps its own images, and uses its own port.
+
 Silent install, for scripts: `TH-D74-Emulator-Setup-VERSION.exe /S` (add `/NODESKTOP` to skip the
 Desktop shortcuts, `/D=C:\some\folder` as the last argument for another folder).
 

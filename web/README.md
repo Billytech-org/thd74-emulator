@@ -98,4 +98,16 @@ the frequency jump to -93.7296).
 
 Measured (Chromium headless, file://, busy 16-core host): import of the updater 6-7 s (D75 exe 43 MB, D74 zip); TH-D75 idle
 main screen 7.1x real-time headroom (6.9x flat out); TH-D74 6.4x (iteration 1). Native: TH-D74 4.4-7.6x, TH-D75 3.9-4.3x
-real time flat out. Sound: the DSP simulator is still off in the web build (0.28x real time with it, iteration 1).
+real time flat out.
+
+Sound (iteration 3): add `?sound=1` to the page address (or set localStorage `thd7x-sound` to `1`). The engine then runs
+the DSP simulator, and the worker gives it only the share of guest time the browser can afford (`e_set_dsp_share`, per
+mille; the rest is given up as the threaded QEMU build does when the DSP is behind). The radio keeps real time; the sound
+has gaps. `state.audio.rate` is the measured sample rate, which panel.js shows as "sound 0.38x". Measured (Chromium headless,
+this host, `web/tests/chromium_sound.py`): TH-D75 radio 0.956x real time, sound 0.38x, DSP share 41 %; TH-D74 0.953x,
+0.42x, 45 %. Natively: `THD7X_DSP_SHARE=500 web/lite/thd7x-lite ... -g thd74-dsp.sim=on`.
+
+Why the DSP is slow: on a deterministic replay (`THD74_DSP_REC`, then `emu/build/c6x/dsprun -r`) of 4 s of idle FM the DSP
+is busy 7.2 % of its 288 MHz (20.7 M cycles/s); the simulator takes about 370 host instructions per simulated cycle, spread
+over the whole cycle model, which makes the DSP alone 0.85x real time natively and 0.53x in wasm (Node). A faster core
+(execute packets translated once into pre-resolved operations, pending writes in a ring by cycle) is the way to 1.0x.
