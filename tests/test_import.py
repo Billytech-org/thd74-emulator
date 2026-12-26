@@ -222,6 +222,23 @@ class ImportTests(unittest.TestCase):
         self.assertEqual((meta["mode"], meta["name"], meta["label"]), ("frank", "custom", "My build"))
         self.assertTrue(meta["patch"]["exact"])
 
+    def test_zip_as_downloaded(self):
+        """Kenwood serves the updater in a .zip: the importer takes the .exe out of it (deflate or stored)"""
+        import io
+        import zipfile
+        for method in (zipfile.ZIP_DEFLATED, zipfile.ZIP_STORED):
+            b = io.BytesIO()
+            with zipfile.ZipFile(b, "w", method) as z:
+                z.writestr("readme.txt", "N0CALL")
+                z.writestr("stock.exe", self.stock_exe.read_bytes())
+            zp = self.write(f"stock-{method}.zip", b.getvalue())
+            meta = self.meta(zp, self.data(f"zip{method}"), name="stock")
+            self.assertEqual(meta["mode"], "stock")
+        empty = io.BytesIO()
+        with zipfile.ZipFile(empty, "w") as z:
+            z.writestr("readme.txt", "nothing")
+        self.refused(self.write("empty.zip", empty.getvalue()), self.data("zip_empty"), "no updater .exe")
+
     def test_names(self):
         self.assertEqual(T.name_from_file("TH-D74 V111 (2).exe", "frank"), "TH-D74-V111-2")
         self.assertEqual(T.name_from_file("stock.exe", "frank"), "stock-patched")

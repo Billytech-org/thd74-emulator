@@ -827,6 +827,27 @@ def _stock_ref(a, base):
     return None
 
 
+def exe_from_zip(data):
+    """The updater .exe inside the .zip Kenwood's download page serves (as the web importer accepts it):
+    the member with TH-D75 firmware in it, else the largest .exe."""
+    import io
+    import zipfile
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+        names = [i for i in z.infolist() if i.filename.lower().endswith(".exe") and i.file_size <= 96_000_000]
+        if not names:
+            refuse("this .zip holds no updater .exe; pick the .exe (or the .zip) from Kenwood's page")
+        best = None
+        for i in sorted(names, key=lambda i: -i.file_size):
+            d = z.read(i)
+            if D75_MARK in d:
+                return d
+            best = best or d
+        return best
+    except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError) as e:
+        refuse(f"the .zip file is damaged or uses a compression this importer does not know ({e})")
+
+
 def import_updater(a, log=print, progress=None):
     """Import the updater a.updater. progress(step, **info) reports the steps of STEPS as they start (info:
     fraction for "decode", seconds for "boot", kind/label once known)."""
@@ -837,6 +858,8 @@ def import_updater(a, log=print, progress=None):
         exe = exe_path.read_bytes()
     except OSError as e:
         refuse(f"cannot read {exe_path}: {e}")
+    if exe[:4] == b"PK\x03\x04":
+        exe = exe_from_zip(exe)
     base = Path(a.data) if a.data else data_dir()
     if D75_MARK in exe and RADIO != "d75":
         if getattr(a, "radio", None) == "d74":
@@ -929,7 +952,7 @@ def run_first_boot(d, a, log=print, progress=None):
 
 def parser():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("updater", nargs="?", help="your own TH-D74 V1.11 updater .exe (stock, FrankenVerter-patched "
+    ap.add_argument("updater", nargs="?", help="your own TH-D74 V1.11 updater .exe (or TH-D75 V1.03 .exe/.zip; stock, FrankenVerter-patched "
                                                "or another valid V1.11 one)")
     ap.add_argument("--data", help="data folder (default: $THD74_DATA or the platform default)")
     ap.add_argument("--radio", choices=("d74", "d75"), help="refuse an updater for the other radio (default: "
