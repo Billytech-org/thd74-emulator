@@ -124,3 +124,26 @@ over the whole cycle model, which makes the DSP alone 0.85x real time natively a
 queue is not the cost: it holds 1-4 writes most cycles, and two other layouts (a ring of slots by due cycle; one ring sorted
 by due) took 6-12 % MORE host instructions on the replay than the plain list, so both were dropped. With sound on, the
 native lite engine spends about 84 % of its time in the DSP and 12 % in the ARM.
+
+Iteration 5 (measured on the same replay, 4 s): of 54 M busy DSP cycles, 40 M are straight-line code outside SPLOOP with
+1.28 instructions per packet (37.5 M packets hold one instruction); 14 M are SPLOOP cycles with 3.65 instructions each; 14 M
+more `step()` calls were only the last cycle of a multi-cycle NOP. So the cost is per packet, not per instruction. A plain-code
+loop in `c674x_run` (straight packets, packets across two fetch packets, NOP tails; anything else falls back to `step()`) and an
+inlined `commit()`: 25.51 G -> 24.51 G host instructions (-4 %), host cycles -5 %, memory dumps identical, emu/c6x tests
+PASS with identical cycle counts. Tried and dropped: a separate list for delay-0 writes (+5 % instructions), the fast ALU
+forms inlined into the loop (no change). The core alone will not give 2x by such steps; the packet translation above is still
+the way, and SPLOOP (a quarter of the busy cycles, all of the instructions-per-cycle) is where it pays most.
+
+### A second worker for the DSP (experiment, lite build only)
+
+The QEMU build already runs the DSP in a thread of its own, and everything it shares with the ARM is what `THD74_DSP_REC`
+records: shared RAM (128 KiB), the DDR window of the DSP program (0xC2000000, 640 KiB), CHIPSIG events, a few device reads,
+audio in/out. The replay shows how little crosses: 4.0 KB/s of window changes, 4 CHIPSIG events/s, 6 device reads in 9.7 s.
+A second worker could therefore run the DSP without SharedArrayBuffer, with window diffs sent along with each CHIPSIG event and
+every few ms. `THD7X_DSP_SPLIT_MS=P web/lite/thd7x-lite ...` models that in one process: the DSP works on its own copies of
+the two windows, merged byte by byte (the side that changed a byte since the last merge wins) at every CHIPSIG event and every
+P ms of DSP time; the statistics go to stderr. TH-D75 V1.03, DSP on, band A squelch opened and a 1 kHz tone from 14 s, 20 s:
+P = 1, 5, 20 ms all work (speaker RMS 7455 / 7412 / 7412 with the tone, unsplit 7412, silent before), 0 merge conflicts,
+157 bytes ARM->DSP and 3-12 KB DSP->ARM in 20 s. Outside the window the DSP wrote 28000 times to 0xC3D20000-0xC3D3FFFF and read
+26 times at 0xC2A0xxxx / 0xC3B2xxxx: those pages must join the merged set (or the writes go by message) before a real split.
+Expected gain: the DSP gets a whole thread instead of ~46 % of one (wasm DSP alone: ~0.62x real time in Node).
