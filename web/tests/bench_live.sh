@@ -15,7 +15,7 @@ cp "$IMG" "$OUT/r75.bin"                       # the run writes the flash: work 
 for mode in open closed; do
     if [ $mode = open ]; then EV="-e 5:/machine/adc:ch6:0x20 -e 9:/machine/adc:ch6:0x80"; else EV=""; fi
     timeout 600 nice -n 5 perf stat -x, -e instructions:u -o "$OUT/perf_$mode.txt" \
-        "$HERE/lite/thd7x-lite" "$OUT/r75.bin" -M thd75 -t 10 -g thd74-dsp.sim=on \
+        "$HERE/lite/thd7x-lite" "$OUT/r75.bin" -M thd75 -t 10 -g thd74-dsp.sim=on -o "$OUT/lcd_$mode.ppm" \
         -A "$TONE@5" $EV -S "$OUT/spk_$mode.raw" > "$OUT/log_$mode.txt" 2>&1
     cp "$IMG" "$OUT/r75.bin"
     n=$(grep instructions "$OUT/perf_$mode.txt" | cut -d, -f1)

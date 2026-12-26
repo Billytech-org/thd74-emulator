@@ -81,6 +81,25 @@ uint32_t X(e_strmax)(void) { return sizeof(strbuf); }
  * flash image already copied to the buffer from e_alloc. machine: 0 = thd74, 1 = thd75, -1 = from the
  * firmware header at flash 0x200080 (EX-4409 TH-D74, EX-5210 TH-D75). returns 0 ok
  */
+/* microSD card: sparse (64 KB chunks, made on first write), attached before e_load. The worker fills the chunks
+ * the page kept (e_card_chunk(i, 1)) and takes back the ones the radio wrote (e_card_take_dirty) */
+static BlockBackend *card_blk;
+int X(e_card_new)(uint32_t size_mb)
+{
+    if (cpu || card_blk || !size_mb) return -1;
+    card_blk = shim_drive_attach_sparse(IF_SD, 0, (uint64_t)size_mb << 20, "card");
+    return 0;
+}
+uint32_t X(e_card_nchunk)(void) { return card_blk ? card_blk->nchunk : 0; }
+uint8_t *X(e_card_chunk)(uint32_t i, int create) { return shim_blk_chunk(card_blk, i, create); }
+void X(e_card_mark)(uint32_t i) { if (card_blk && i < card_blk->nchunk && card_blk->chunk[i]) card_blk->chunk_dirty[i] = 1; }
+int X(e_card_take_dirty)(uint32_t i)
+{
+    if (!card_blk || i >= card_blk->nchunk || !card_blk->chunk_dirty[i]) return 0;
+    card_blk->chunk_dirty[i] = 0;
+    return 1;
+}
+
 int X(e_load)(uint8_t *image, uint32_t size, int machine, int dsp)
 {
     if (cpu) return -1;

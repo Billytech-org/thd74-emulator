@@ -211,6 +211,54 @@ function dspRoleMessage(d) {
   }
 }
 
+// A blank microSD card: MBR + one FAT32 partition, as tools/sd_image.py makes it (partition at sector 8192, type 0x0C,
+// 32 KiB clusters over 2 GiB, two FATs, root directory in cluster 2, FSInfo in sector 1, backup boot sector in 6).
+// Returns [byte offset, Uint8Array] pieces; everything else on the card is zero.
+function blankCard(size) {
+  const SECTOR = 512, PART = 8192, RSVD = 32, NFATS = 2;
+  const total = size / SECTOR - PART, spc = size > 2 ** 31 ? 64 : 8;
+  const fatsz = Math.ceil((total - RSVD) / Math.floor((256 * spc + NFATS) / 2));
+  const clusters = Math.floor((total - RSVD - NFATS * fatsz) / spc);
+  if (clusters < 65525) throw new Error('card too small for FAT32');
+  const mbr = new Uint8Array(SECTOR), mv = new DataView(mbr.buffer);
+  mbr.set([0x00, 0xFE, 0xFF, 0xFF, 0x0C, 0xFE, 0xFF, 0xFF], 446);
+  mv.setUint32(454, PART, true); mv.setUint32(458, total, true);
+  mbr[510] = 0x55; mbr[511] = 0xAA;
+  const bs = new Uint8Array(SECTOR), bv = new DataView(bs.buffer);
+  const ascii = (o, t) => { for (let i = 0; i < t.length; i++) bs[o + i] = t.charCodeAt(i); };
+  bs.set([0xEB, 0x58, 0x90]); ascii(3, 'MSWIN4.1');
+  bv.setUint16(11, SECTOR, true); bs[13] = spc; bv.setUint16(14, RSVD, true); bs[16] = NFATS; bs[21] = 0xF8;
+  bv.setUint16(24, 63, true); bv.setUint16(26, 255, true); bv.setUint32(28, PART, true); bv.setUint32(32, total, true);
+  bv.setUint32(36, fatsz, true); bv.setUint32(44, 2, true); bv.setUint16(48, 1, true); bv.setUint16(50, 6, true);
+  bs[64] = 0x80; bs[66] = 0x29; bv.setUint32(67, 0x74D74D74, true); ascii(71, 'NO NAME    '); ascii(82, 'FAT32   ');
+  bs[510] = 0x55; bs[511] = 0xAA;
+  const fs = new Uint8Array(SECTOR), fv = new DataView(fs.buffer);
+  fv.setUint32(0, 0x41615252, true); fv.setUint32(484, 0x61417272, true); fv.setUint32(488, clusters - 1, true);
+  fv.setUint32(492, 3, true); fv.setUint32(508, 0xAA550000, true);
+  const fat = new Uint8Array(12), tv = new DataView(fat.buffer);
+  tv.setUint32(0, 0x0FFFFFF8, true); tv.setUint32(4, 0x0FFFFFFF, true); tv.setUint32(8, 0x0FFFFFFF, true);   // root: cluster 2
+  const p = PART * SECTOR, out = [[0, mbr], [p, bs], [p + SECTOR, fs], [p + 6 * SECTOR, bs], [p + 7 * SECTOR, fs]];
+  for (let i = 0; i < NFATS; i++) out.push([p + (RSVD + i * fatsz) * SECTOR, fat]);
+  return out;
+}
+const CARD_CHUNK = 65536;
+function cardWrite(off, bytes) {      // into the engine's sparse card, marked for the next save
+  for (let done = 0; done < bytes.length;) {
+    const i = Math.floor((off + done) / CARD_CHUNK), o = (off + done) % CARD_CHUNK, n = Math.min(CARD_CHUNK - o, bytes.length - done);
+    const at = E.e_card_chunk(i, 1);  // may grow the memory: take the pointer before the buffer
+    new Uint8Array(E.memory.buffer, at, CARD_CHUNK).set(bytes.subarray(done, done + n), o);
+    E.e_card_mark(i);
+    done += n;
+  }
+}
+function cardTake() {                 // the chunks the radio (or the formatter) wrote since the last save
+  const out = [], n = E.e_card_nchunk();
+  for (let i = 0; i < n; i++) {
+    if (E.e_card_take_dirty(i)) { const at = E.e_card_chunk(i, 0); out.push([i, new Uint8Array(E.memory.buffer, at, CARD_CHUNK).slice().buffer]); }
+  }
+  return out;
+}
+
 onmessage = async ({ data: d }) => {
   if (d.t === 'dsp-role' || dspRole) {
     // messages are handled in order even while the wasm is still being made
@@ -236,6 +284,15 @@ onmessage = async ({ data: d }) => {
       const hdr = String.fromCharCode(...src.subarray(0x200080, 0x200087));
       radio = d.machine === 'thd75' || d.machine === 'thd74' ? d.machine : hdr === 'EX-5210' ? 'thd75' : 'thd74';
       dsp = !!d.dsp;
+      // microSD card (optional): {size (bytes, a power of 2, default 4 GiB), chunks: [[index, ArrayBuffer of 64 KB], ...]};
+      // no chunks = a blank FAT32 card. 'saved' then carries the chunks written since the last save
+      if (d.card) {
+        const size = d.card.size || 2 ** 32;
+        if (E.e_card_new(size / 2 ** 20)) throw new Error('cannot make the microSD card');
+        const chunks = d.card.chunks || [];
+        for (const [i, b] of chunks) { const at = E.e_card_chunk(i, 1); new Uint8Array(E.memory.buffer, at, CARD_CHUNK).set(new Uint8Array(b).subarray(0, CARD_CHUNK)); }
+        if (!chunks.length) for (const [off, bytes] of blankCard(size)) cardWrite(off, bytes);
+      }
       // DSP (sound) only when asked: it costs speed. In a second worker unless {dspLocal: true} or none can be made
       if (dsp && !d.dspLocal) dspWorker = startDspWorker();
       const rc = E.e_load(p, src.length, radio === 'thd75' ? 1 : 0, dspWorker ? 2 : d.dsp ? 1 : 0);
@@ -267,7 +324,8 @@ onmessage = async ({ data: d }) => {
     case 'speed': maxSpeed = !!d.max; break;
     case 'save': {
       const f = new Uint8Array(E.memory.buffer, E.e_flash(), E.e_flash_size()).slice();
-      postMessage({ t: 'saved', settings: f.buffer }, [f.buffer]);
+      const card = E.e_card_nchunk() ? cardTake() : undefined;
+      postMessage({ t: 'saved', settings: f.buffer, card }, [f.buffer, ...(card || []).map(c => c[1])]);
       break;
     }
     // v is 0..200 (the page/engine contract); the volume knob is the ADC's channel 3, 0..255 as emu/panel/panel.py

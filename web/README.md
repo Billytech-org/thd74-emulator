@@ -48,6 +48,11 @@ band A's FM detector output and the mic input while transmitting, as the desktop
 also opens band A's squelch, ADC ch6 = 0x20, while it plays and closes it 0.2 s after the last sample). The page backend
 offers `thd7xBackend.rx(pcm)`, forwards `/api/mic` (raw s16le) as `mic`, and reports the speaker level in
 `state().audio.level`.
+microSD card (optional): `load` with `card:{size?, chunks?}`: `size` in bytes (a power of 2, default 4 GiB), `chunks` =
+`[[index, ArrayBuffer(65536)], ...]`, the card in 64 KB chunks as the page kept them; without chunks the worker makes a
+blank FAT32 card (the layout of tools/sd_image.py, byte for byte). The card is sparse in the engine: chunks exist once
+written. `saved` then carries `card: [[index, ArrayBuffer], ...]`, only the chunks written since the previous `save`
+(the page keeps them in IndexedDB by index). Without `card` the slot is empty, as before.
 
 Messages out: `{t:'ready'}`, `{t:'frame', w:240, h:180, rgb:Uint8Array(w*h*3)}` (sent when the picture changed),
 `{t:'audio', rate:48000, pcm:Int16Array}` (the speaker, behind the radio's volume and speaker gate; only with
@@ -259,6 +264,13 @@ speaker output byte-identical in both benchmarks, replay memory identical, C674x
 Tried and dropped (speaker identical, slower): delay-0 writes in their own batch beside the general queue (72.0 G squelch
 closed), the same with the general queue kept sorted by due cycle (72.0 G); the out-of-line `pend()` and `wr32()` cost more
 than the scan they save. `-O3` for the wasm build: zig cc gives the same module as `-O2`.
+microSD card in the web engine: `web/shim` drives can be sparse (64 KB chunks made on first write, a dirty flag per
+chunk); the engine exports `e_card_new/e_card_nchunk/e_card_chunk/e_card_mark/e_card_take_dirty`; the worker formats a
+blank card and returns written chunks with `saved` (contract above); thd7x-lite `-c CARD` loads a card sparse and
+`-C OUT` writes it back at exit. Tested: `node web/tests/node_card.mjs READY.bin 25` (the worker in Node with stub worker
+globals) PASS for the TH-D74 V1.11 and TH-D75 V1.03 images: the radio creates its folder on the blank card, `save` returns
+9 chunks, a second `save` none, the saved chunks load into a new worker; thd7x-lite with a 4 GiB card shows the SD icon.
+The pages do not offer the card yet: panel.js needs a card switch and IndexedDB storage of the chunks (page side).
 Script: `sh web/tests/bench_live.sh READY75.bin TONE.raw OUTDIR [REF_OPEN.raw REF_CLOSED.raw]` runs both benchmarks on a
 copy of the image and compares the speaker output (79.25 G open, 68.21 G closed at this commit).
 Also tried and dropped: `run_loading()`, step()'s sequence specialised for SPLOOP loading cycles (same fetch, issue order
