@@ -605,7 +605,7 @@ static void exec_table(C674x *c, const C6xInsn *in, const uint32_t *dlo);
 /* ----------------------------------------------------------- fast path */
 
 /* run_plain()'s dispatch of an instruction (C6xInsn.xk) */
-enum { XK_GEN, XK_FAST, XK_MEM };
+enum { XK_GEN, XK_FAST, XK_MEM, XK_NOP, XK_MVK, XK_MVKH };
 
 /* the condition, from the decoded register index (C6xInsn.ccr) */
 static inline __attribute__((always_inline)) bool cond_ccr(const C674x *c, const C6xInsn *in)
@@ -652,6 +652,15 @@ static void prep_fast(C6xInsn *in)
         default:
             break;
         }
+    }
+    /* hand-decoded forms exec_insn() runs in its own switch */
+    if (in->form) {
+    } else if (in->mn == MN_NOP) {
+        in->xk = XK_NOP;
+    } else if (in->mn == MN_MVK) {
+        in->xk = XK_MVK;
+    } else if (in->mn == MN_MVKH) {
+        in->xk = XK_MVKH;
     }
     {
         int b = unit_bit(in);
@@ -983,6 +992,20 @@ static inline __attribute__((always_inline)) int exec_one(C674x *c, const C6xIns
             exec_mem(c, in);
         }
         return in->prot ? 4 : 0;
+    case XK_NOP:                                /* as exec_insn(): whatever the condition */
+        return in->n - 1;
+    case XK_MVK:
+        if (!cond_ccr(c, in)) {
+            return in->prot ? 4 : 0;
+        }
+        wr32(c, in->dside, in->dst, (uint32_t)in->cst, 0);
+        return 0;
+    case XK_MVKH:
+        if (!cond_ccr(c, in)) {
+            return in->prot ? 4 : 0;
+        }
+        wr32(c, in->dside, in->dst, (REG(in->dside, in->dst) & 0xffff) | ((uint32_t)in->cst & 0xffff0000), 0);
+        return 0;
     default:
         return exec_insn(c, in, next_pc);
     }
