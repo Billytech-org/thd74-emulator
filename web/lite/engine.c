@@ -1,0 +1,118 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/*
+ * WebAssembly front end of the lite machine (wasm32-wasi reactor). The worker (web/engine/worker.js)
+ * copies the flash image in, runs slices of virtual time and reads back the LCD and the flash.
+ * No files, no sockets: everything goes through these exports.
+ */
+#include "../shim/qemu-shim-hw.h"
+#include "../core/arm926.h"
+
+#define X(name) __attribute__((export_name(#name))) name
+
+void shim_input_key(int qcode, bool down);
+static ArmCpu *cpu;
+static uint8_t *flash;
+static uint32_t flash_size;
+static BlockBackend *flash_blk;
+static int64_t idle_ns;
+static char strbuf[4096];
+static char outbuf[4096];
+static int outlen;
+
+static const struct { uint32_t branch, target; uint16_t bi, ti; } idle_hints[] = {
+    { 0xC00A8358, 0xC00A8312, 0xE7DB, 0x7820 },          /* TH-D74 V1.11 idle task */
+};
+
+static void serial_out(void *opaque, const uint8_t *buf, int len)
+{
+    (void)opaque; (void)buf; (void)len;                  /* debug UARTs: dropped in the web build */
+}
+
+void *X(e_alloc)(uint32_t n) { return g_malloc0(n); }
+char *X(e_str)(void) { return strbuf; }
+uint32_t X(e_strmax)(void) { return sizeof(strbuf); }
+
+/* flash image already copied to the buffer from e_alloc. machine: 0 = thd74. returns 0 ok */
+int X(e_load)(uint8_t *image, uint32_t size, int machine)
+{
+    (void)machine;
+    if (cpu) return -1;                                  /* one machine per instance */
+    flash = image;
+    flash_size = size;
+    flash_blk = shim_drive_attach(IF_PFLASH, 0, flash, size, "flash");
+    for (int i = 0; i < 3; i++) shim_serial[i] = shim_chardev_host("serial", serial_out, NULL);
+    if (!shim_machine_create("thd74")) return -2;
+    cpu = shim_cpu->core;
+    for (size_t i = 0; i < ARRAY_SIZE(idle_hints); i++) {
+        uint16_t b = 0, t = 0;
+        address_space_read(&address_space_memory, idle_hints[i].branch, MEMTXATTRS_UNSPECIFIED, &b, 2);
+        address_space_read(&address_space_memory, idle_hints[i].target, MEMTXATTRS_UNSPECIFIED, &t, 2);
+        if (b == idle_hints[i].bi && t == idle_hints[i].ti) {
+            cpu->idle_branch = idle_hints[i].branch;
+            cpu->idle_target = idle_hints[i].target;
+        }
+    }
+    return 0;
+}
+
+void X(e_set_rtc)(double unix_seconds) { shim_rtc_base = (time_t)unix_seconds - shim_virtual_ns / 1000000000LL; }
+void X(e_set_ns_per_insn)(int ns) { if (ns > 0) shim_ns_per_insn = ns; }
+
+/* run `us` microseconds of virtual time; returns the number of instructions executed */
+double X(e_run)(double us)
+{
+    int64_t end = shim_virtual_ns + (int64_t)(us * 1000);
+    uint64_t i0;
+    if (!cpu) return 0;
+    i0 = cpu->insns;
+    while (shim_virtual_ns < end) {
+        int64_t dl = MIN(shim_next_deadline(), end);
+        int64_t budget = (dl - shim_virtual_ns) / shim_ns_per_insn;
+        if (budget < 1) budget = 1;
+        if (budget > 200000) budget = 200000;
+        shim_insn_base = cpu->insns;
+        uint64_t n = arm_run(cpu, budget);
+        shim_virtual_ns += n * shim_ns_per_insn;
+        shim_insn_base = cpu->insns;
+        if (cpu->halted && (int64_t)n < budget && dl > shim_virtual_ns) {
+            idle_ns += dl - shim_virtual_ns;
+            shim_virtual_ns = dl;
+        }
+        shim_run_timers();
+        if (shim_reset_requested == 1) shim_system_reset();
+        else if (shim_reset_requested == 2) break;
+    }
+    return (double)(cpu->insns - i0);
+}
+
+double X(e_virtual_us)(void) { return shim_virtual_ns / 1000.0; }
+double X(e_idle_us)(void) { return idle_ns / 1000.0; }
+double X(e_insns)(void) { return cpu ? (double)cpu->insns : 0; }
+
+/* qom-set: strbuf holds "PATH\0PROP\0VALUE\0"; returns 0 ok, else the error text is in strbuf */
+int X(e_qom_set)(void)
+{
+    const char *path = strbuf, *prop = path + strlen(path) + 1, *val = prop + strlen(prop) + 1;
+    char *err = NULL;
+    if (shim_qom_set(path, prop, val, &err)) return 0;
+    snprintf(strbuf, sizeof(strbuf), "%s", err ? err : "failed");
+    g_free(err);
+    return -1;
+}
+
+/* LCD: refresh the surface, return its pixels (0x00RRGGBB words) */
+uint32_t *X(e_lcd)(void)
+{
+    QemuConsole *c = shim_console;
+    if (!c) return NULL;
+    if (c->ops && c->ops->gfx_update) c->ops->gfx_update(c->opaque);
+    return (uint32_t *)c->surface.data;
+}
+int X(e_lcd_w)(void) { return shim_console ? shim_console->surface.width : 0; }
+int X(e_lcd_h)(void) { return shim_console ? shim_console->surface.height : 0; }
+
+uint8_t *X(e_flash)(void) { return flash; }
+uint32_t X(e_flash_size)(void) { return flash_size; }
+int X(e_flash_dirty)(void) { int d = flash_blk && flash_blk->dirty; if (flash_blk) flash_blk->dirty = false; return d; }
+
+char *X(e_out)(void) { outbuf[outlen] = 0; outlen = 0; return outbuf; }
