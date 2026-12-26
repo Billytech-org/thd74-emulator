@@ -106,7 +106,7 @@ static void start_read_reg(SDState *sd, const uint8_t *data, uint32_t len)
 
 static void load_block(SDState *sd)
 {
-    if (sd->blk && sd->addr + 512 <= sd->blk->size) memcpy(sd->buf, sd->blk->data + sd->addr, 512);
+    if (sd->blk && sd->addr + 512 <= sd->blk->size) blk_pread(sd->blk, sd->addr, 512, sd->buf, 0);
     else { memset(sd->buf, 0, 512); sd->status |= 1u << 31; }       /* OUT_OF_RANGE */
     sd->pos = 0;
 }
@@ -217,8 +217,7 @@ void sdbus_write_data(SDBus *bus, const void *buf, size_t length)
         sd->buf[sd->pos++] = b[i];
         if (sd->pos == 512) {
             if (sd->blk && sd->addr + 512 <= sd->blk->size) {
-                memcpy(sd->blk->data + sd->addr, sd->buf, 512);
-                sd->blk->dirty = true;
+                blk_pwrite(sd->blk, sd->addr, 512, sd->buf, 0);
             }
             sd->addr += 512;
             sd->pos = 0;

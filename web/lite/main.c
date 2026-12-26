@@ -131,7 +131,8 @@ int main(int argc, char **argv)
 {
     if (getenv("THD7X_DSP_SHARE")) thd74_dsp_lite_share = atoi(getenv("THD7X_DSP_SHARE"));   /* per mille, as e_set_dsp_share */
     int power = 1, idle = 1;
-    const char *card = NULL;
+    const char *card = NULL, *card_out = NULL;
+    BlockBackend *cb = NULL;
     const char *flash = NULL, *out = "lcd.ppm", *mach = "thd74", *wout = NULL;
     double secs = 10;
     int64_t ns_per_insn = 4;
@@ -147,6 +148,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-P")) power = 0;
         else if (!strcmp(argv[i], "-I")) idle = 0;
         else if (!strcmp(argv[i], "-c") && i + 1 < argc) card = argv[++i];
+        else if (!strcmp(argv[i], "-C") && i + 1 < argc) card_out = argv[++i];     /* the card at exit (sparse file) */
         else if (!strcmp(argv[i], "-A") && i + 1 < argc) {
             char *at = strchr(argv[++i], '@');
             gchar *data = NULL; gsize len = 0;
@@ -173,16 +175,21 @@ int main(int argc, char **argv)
     if (fread(img, 1, sz, f) != (size_t)sz) { perror("read"); return 1; }
     fclose(f);
     shim_drive_attach(IF_PFLASH, 0, img, sz, "flash");
-    if (card) {                     /* microSD card image: changes stay in memory (not written back) */
+    if (card) {                     /* microSD card image, sparse in memory: changes stay there (not written back) */
         FILE *cf = fopen(card, "rb");
         if (!cf) { perror(card); return 1; }
         fseek(cf, 0, SEEK_END);
         long cs = ftell(cf);
         fseek(cf, 0, SEEK_SET);
-        uint8_t *cd = g_malloc(cs);
-        if (fread(cd, 1, cs, cf) != (size_t)cs) { perror("card"); return 1; }
+        cb = shim_drive_attach_sparse(IF_SD, 0, cs, "card");
+        static uint8_t ch[SHIM_CHUNK];
+        for (uint32_t i = 0; i < cb->nchunk; i++) {
+            size_t n = fread(ch, 1, SHIM_CHUNK, cf);
+            size_t z = 0;
+            while (z < n && !ch[z]) z++;
+            if (z < n) { memcpy(shim_blk_chunk(cb, i, true), ch, n); }
+        }
         fclose(cf);
-        shim_drive_attach(IF_SD, 0, cd, cs, "card");
     }
     for (int i = 0; i < 3; i++) shim_serial[i] = shim_chardev_host("serial", serial_out, (void *)(intptr_t)i);
     shim_rtc_base = time(NULL);
@@ -252,6 +259,15 @@ int main(int argc, char **argv)
     if (wout) {
         FILE *o = fopen(wout, "wb");
         if (o) { fwrite(img, 1, sz, o); fclose(o); }
+    }
+    if (cb && card_out) {
+        FILE *o = fopen(card_out, "wb");
+        if (!o) { perror(card_out); return 1; }
+        for (uint32_t i = 0; i < cb->nchunk; i++) {
+            if (cb->chunk[i]) { fseek(o, (long)i << SHIM_CHUNK_SHIFT, SEEK_SET); fwrite(cb->chunk[i], 1, SHIM_CHUNK, o); }
+        }
+        if (ftruncate(fileno(o), (off_t)cb->size)) perror("card size");
+        fclose(o);
     }
     return 0;
 }

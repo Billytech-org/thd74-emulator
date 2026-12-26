@@ -228,6 +228,21 @@ BlockBackend *shim_drive_attach(BlockInterfaceType type, int unit, uint8_t *data
     drives[type][unit].blk = b;
     return b;
 }
+BlockBackend *shim_drive_attach_sparse(BlockInterfaceType type, int unit, uint64_t size, const char *name)
+{
+    BlockBackend *b = shim_drive_attach(type, unit, NULL, size, name);
+    b->nchunk = (uint32_t)((size + SHIM_CHUNK - 1) >> SHIM_CHUNK_SHIFT);
+    b->chunk = g_new0(uint8_t *, b->nchunk);
+    b->chunk_dirty = g_new0(uint8_t, b->nchunk);
+    return b;
+}
+/* chunk i of a sparse drive; NULL if it was never written and !create */
+uint8_t *shim_blk_chunk(BlockBackend *blk, uint32_t i, bool create)
+{
+    if (!blk || !blk->chunk || i >= blk->nchunk) return NULL;
+    if (!blk->chunk[i] && create) blk->chunk[i] = g_malloc0(SHIM_CHUNK);
+    return blk->chunk[i];
+}
 DriveInfo *drive_get(BlockInterfaceType type, int bus, int unit)
 {
     (void)bus;
@@ -238,15 +253,34 @@ int blk_pread(BlockBackend *blk, int64_t offset, int64_t bytes, void *buf, int f
 {
     (void)flags;
     if (!blk || offset < 0 || (uint64_t)(offset + bytes) > blk->size) return -EIO;
-    memcpy(buf, blk->data + offset, bytes);
+    if (blk->data) {
+        memcpy(buf, blk->data + offset, bytes);
+        return 0;
+    }
+    for (uint8_t *d = buf; bytes > 0;) {                 /* sparse */
+        uint32_t i = (uint32_t)(offset >> SHIM_CHUNK_SHIFT), o = (uint32_t)(offset & (SHIM_CHUNK - 1));
+        uint32_t n = (uint32_t)MIN((int64_t)(SHIM_CHUNK - o), bytes);
+        if (blk->chunk[i]) memcpy(d, blk->chunk[i] + o, n); else memset(d, 0, n);
+        d += n; offset += n; bytes -= n;
+    }
     return 0;
 }
 int blk_pwrite(BlockBackend *blk, int64_t offset, int64_t bytes, const void *buf, int flags)
 {
     (void)flags;
     if (!blk || offset < 0 || (uint64_t)(offset + bytes) > blk->size) return -EIO;
-    memcpy(blk->data + offset, buf, bytes);
     blk->dirty = true;
+    if (blk->data) {
+        memcpy(blk->data + offset, buf, bytes);
+        return 0;
+    }
+    for (const uint8_t *d = buf; bytes > 0;) {           /* sparse */
+        uint32_t i = (uint32_t)(offset >> SHIM_CHUNK_SHIFT), o = (uint32_t)(offset & (SHIM_CHUNK - 1));
+        uint32_t n = (uint32_t)MIN((int64_t)(SHIM_CHUNK - o), bytes);
+        memcpy(shim_blk_chunk(blk, i, true) + o, d, n);
+        blk->chunk_dirty[i] = 1;
+        d += n; offset += n; bytes -= n;
+    }
     return 0;
 }
 int64_t blk_getlength(BlockBackend *blk) { return blk ? (int64_t)blk->size : -1; }

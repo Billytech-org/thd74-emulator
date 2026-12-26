@@ -63,15 +63,23 @@ extern Chardev *shim_serial[4];
 
 /* ---------------------------------------------------------------- block */
 typedef struct BlockBackend {
-    uint8_t *data;
+    uint8_t *data;          /* flat drive, or NULL for a sparse one (chunk[]) */
     uint64_t size;
     bool dirty;
     char *name;
+    /* sparse drive (the web microSD card): 64 KB chunks made on first write, read as zeros until then */
+    uint8_t **chunk;
+    uint8_t *chunk_dirty;   /* per chunk: written since the host last took it */
+    uint32_t nchunk;
 } BlockBackend;
+#define SHIM_CHUNK_SHIFT 16
+#define SHIM_CHUNK (1u << SHIM_CHUNK_SHIFT)
 typedef enum { IF_NONE, IF_IDE, IF_SCSI, IF_FLOPPY, IF_PFLASH, IF_MTD, IF_SD, IF_VIRTIO, IF_XEN, IF_COUNT } BlockInterfaceType;
 typedef struct DriveInfo { BlockBackend *blk; } DriveInfo;
 DriveInfo *drive_get(BlockInterfaceType type, int bus, int unit);
 BlockBackend *blk_by_legacy_dinfo(DriveInfo *dinfo);
+BlockBackend *shim_drive_attach_sparse(BlockInterfaceType type, int unit, uint64_t size, const char *name);
+uint8_t *shim_blk_chunk(BlockBackend *blk, uint32_t i, bool create);
 int blk_pread(BlockBackend *blk, int64_t offset, int64_t bytes, void *buf, int flags);
 int blk_pwrite(BlockBackend *blk, int64_t offset, int64_t bytes, const void *buf, int flags);
 int64_t blk_getlength(BlockBackend *blk);
