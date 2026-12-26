@@ -125,6 +125,9 @@ double X(e_run)(double us)
     return (double)(cpu->insns - i0);
 }
 
+/* a reset as the firmware's own (devices, CPU); the flash keeps what was written */
+void X(e_reset)(void) { if (cpu) shim_system_reset(); }
+
 double X(e_virtual_us)(void) { return shim_virtual_ns / 1000.0; }
 double X(e_idle_us)(void) { return idle_ns / 1000.0; }
 double X(e_insns)(void) { return cpu ? (double)cpu->insns : 0; }

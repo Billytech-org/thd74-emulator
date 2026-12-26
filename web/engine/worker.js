@@ -11,6 +11,7 @@ let E = null, mem8 = null, gpio = GPIO_IDLE, paused = false, maxSpeed = false, t
 let lastFrameHash = -1, speed = 0, frames = 0, statAt = 0, radio = 'thd74';
 let later = [];                 // timed actions in virtual time: {at: µs, fn}
 const after = (us, fn) => { later.push({ at: E.e_virtual_us() + us, fn }); later.sort((a, b) => a.at - b.at); };
+let firstBoot = null;           // TH-D74 image without a settings store: {sum, since} until the store is written
 let knobTaps = 0;               // TH-D75: queued knob detents, played as UP/DOWN taps (+ = clockwise)
 
 function wasiImports(module) {
@@ -73,9 +74,10 @@ function tick() {
   const now = performance.now();
   debt = Math.min(debt + (now - last), 200); last = now;
   const t0 = now; let ran = 0;
-  while ((maxSpeed || debt >= 5) && performance.now() - t0 < 12) {
+  while ((maxSpeed || firstBoot || debt >= 5) && performance.now() - t0 < 12) {
     while (later.length && E.e_virtual_us() >= later[0].at) later.shift().fn();
     E.e_run(5000); ran += 5; debt -= 5;
+    if (firstBoot && E.e_virtual_us() >= firstBoot.next) { firstBoot.next += 1e6; firstBootStep(); if (!firstBoot) break; }
   }
   if (debt < -50) debt = -50;
   const d = performance.now() - t0;
@@ -89,7 +91,31 @@ function tick() {
   if (now - statAt > 500) {
     statAt = now;
     postMessage({ t: 'stat', speed, vtime: E.e_virtual_us() / 1e6, idle: E.e_idle_us() / 1e6, insns: E.e_insns(),
-                  frames, radio, tx: !(gpio & GPIO_PTT), off: false, dirty: !!E.e_flash_dirty() });
+                  frames, radio, firstBoot: !!firstBoot, tx: !(gpio & GPIO_PTT), off: false, dirty: !!E.e_flash_dirty() });
+  }
+}
+
+// the settings store (NOR sectors 5-10, as tools/thd74_import.py store_state): model type byte of chunk 0, or null
+function storeType(f) {
+  let hits = [];
+  for (let sec = 0xA0000; sec < 0x160000; sec += 0x20000) {
+    if (!(f[sec] & 0x80) || f[sec + 1] !== 0x3F || (f[sec] & 0x7F)) continue;
+    for (let k = 0; k < (0x400 - 8) / 2; k++)
+      if (f[sec + 8 + 2 * k] === 0x3F && f[sec + 9 + 2 * k] === 0) hits.push(f[sec + 0x400 + k * 0x100]);
+  }
+  return hits.length === 1 ? hits[0] : null;
+}
+function storeSum(f) { let h = 0; for (let i = 0xA0000; i < 0x160000; i += 4) h = (h * 31 + f[i] + (f[i + 1] << 8) + f[i + 2] * 65536 + f[i + 3] * 16777216) | 0; return h; }
+// First boot (TH-D74): the firmware writes its settings store, then waits on its logo for a power cycle. Run flat
+// out until the store has a model type and has not changed for 5 s (at least 20 s), then reset and power on.
+function firstBootStep() {
+  const f = new Uint8Array(E.memory.buffer, E.e_flash(), E.e_flash_size()), t = E.e_virtual_us() / 1e6, h = storeSum(f);
+  if (h !== firstBoot.sum) { firstBoot.sum = h; firstBoot.since = t; }
+  if (storeType(f) !== null && t - firstBoot.since >= 5 && t >= 20) {
+    firstBoot = null;
+    E.e_reset();
+    after(500000, () => pressPowerFor(2000));
+    postMessage({ t: 'firstboot', done: true, secs: t });
   }
 }
 
@@ -125,6 +151,10 @@ onmessage = async ({ data: d }) => {
       radio = d.machine === 'thd75' || d.machine === 'thd74' ? d.machine : hdr === 'EX-5210' ? 'thd75' : 'thd74';
       const rc = E.e_load(p, src.length, radio === 'thd75' ? 1 : 0, d.dsp ? 1 : 0);   // DSP (sound) only when asked: it costs speed
       if (rc) throw new Error('the image does not start (code ' + rc + ')');
+      if (radio === 'thd74' && storeType(src) === null) {
+        firstBoot = { sum: 0, since: 0, next: 1e6 };
+        postMessage({ t: 'firstboot', done: false });
+      }
       E.e_run(500000);                // 0.5 s, then hold the power key 2 s
       pressPowerFor(2000);
       last = performance.now(); debt = 0;

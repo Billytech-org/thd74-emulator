@@ -16,3 +16,4 @@ probe32.json
 *.zip
 # Private release-check pattern lists
 release_check_patterns*.txt
+/dist/
