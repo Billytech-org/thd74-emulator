@@ -60,9 +60,14 @@ with sync_playwright() as p:
     pg.evaluate('() => window.thd74.setVol(120)'); pg.wait_for_timeout(1500)
     e = pg.evaluate('() => window.thd7xBackend.state().error')
     check(not e, f'volume knob accepted by the engine ({e!r})')
+    lcd = '() => document.querySelector("canvas").toDataURL()'
+    px0 = pg.evaluate(lcd)
     pg.evaluate('() => window.thd74.post("/api/encoder", {steps: 2})'); pg.wait_for_timeout(1500)
     e = pg.evaluate('() => window.thd7xBackend.state().error')
     check(not e, f'tuning knob accepted ({e!r})')
+    px1 = pg.evaluate(lcd)
+    check(px1 != px0, 'tuning knob (2 detents) changed the LCD')
+    pg.locator('#radio').screenshot(path=str(out / 'knob.png'))
     themes = pg.evaluate('() => [...document.querySelectorAll("#theme option")].map(o => o.value)')
     check(len(themes) >= 6, f'themes: {themes}')
     for t in themes:
