@@ -2154,9 +2154,12 @@ void c674x_set_irq(C674x *c, int n, int level)
  * (commit order matters for two writes to one register); stops before a
  * branch reaches E1 and leaves the NOP's last cycle to step().
  */
+#ifndef SKIP_LAST
+#define SKIP_LAST 0
+#endif
 static void skip_nops(C674x *c, uint64_t end)
 {
-    uint64_t t1 = c->cycle + c->nop_left - 1, n;
+    uint64_t t1 = c->cycle + c->nop_left - SKIP_LAST, n;
 
     if (t1 > end) {
         t1 = end;
@@ -2230,11 +2233,15 @@ static void run_plain(C674x *c, uint64_t end)
                 i--;
             }
         }
-        if (c->nop_left > 1) {
-            /* all but the last cycle at once (it makes progress: the
-             * branches still in flight are due after this cycle) */
+        if (c->nop_left > SKIP_LAST) {
+            /* the NOP cycles at once, up to a branch's E1 (it makes
+             * progress: the branches still in flight are due after this
+             * cycle) */
+            uint64_t c0 = c->cycle;
             skip_nops(c, end);
-            continue;
+            if (c->cycle != c0) {
+                continue;
+            }
         }
         if (c->nop_left) {
             /* a cycle of a multi-cycle NOP: nothing issues, no interrupt */
@@ -2365,7 +2372,7 @@ uint64_t c674x_run(C674x *c, uint64_t cycles)
             c->cycle = end;
             break;
         }
-        if (c->nop_left > 1 && !c->sp.active && !c->idle && !c->trace) {
+        if (c->nop_left > SKIP_LAST && !c->sp.active && !c->idle && !c->trace) {
             skip_nops(c, end);
         }
         if (!c->sp.active && !c->idle && !c->nbp && !c->trace && !c->cache) {
