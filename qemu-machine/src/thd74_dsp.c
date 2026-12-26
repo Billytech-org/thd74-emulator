@@ -1226,11 +1226,30 @@ static void *sim_thread(void *opaque)
 static DspState *lite_dsp;
 static bool lite_dsp_run;
 
+/*
+ * Per mille of guest time the DSP runs (default 1000: all of it). Below 1000, the rest of each slice is
+ * given up, as the threaded build does when the DSP falls behind: the web worker lowers it while it
+ * cannot keep real time with the DSP on, so the radio's UI stays at real time and the sound gets gaps.
+ */
+int thd74_dsp_lite_share = 1000;
+
 void thd74_dsp_lite_poll(void)
 {
-    if (lite_dsp) {
-        while (sim_step(lite_dsp, &lite_dsp_run) == SIM_RAN) {
+    DspState *s = lite_dsp;
+
+    if (!s) {
+        return;
+    }
+    if (lite_dsp_run && s->core && thd74_dsp_lite_share < 1000 && !qatomic_read(&s->sim_req)) {
+        int64_t behind = now_ns() - s->sim_t0 -
+                         (int64_t)muldiv64(s->core->cpu.cycle, NANOSECONDS_PER_SECOND, DSP_HZ);
+        if (behind > 0) {
+            int64_t give = behind * (1000 - MAX(thd74_dsp_lite_share, 0)) / 1000;
+            s->sim_t0 += give;
+            s->sim_lag_ns += give;
         }
+    }
+    while (sim_step(s, &lite_dsp_run) == SIM_RAN) {
     }
 }
 #endif

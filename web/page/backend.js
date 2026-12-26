@@ -16,6 +16,11 @@ const LABELS = { stock: `Stock firmware (${VERSION})`, frank: 'Frank Mode' };
 const KIND_TEXT = { stock: `the stock Kenwood ${VERSION} updater`, frank: `a FrankenVerter-patched ${VERSION} updater`,
   modified: `a modified ${VERSION} updater (not stock, and not only FrankenVerter's changes)` };
 const SAVE_EVERY = 20000;        // ms between settings saves while the firmware writes its flash
+// Sound needs the DSP simulator, which costs speed: on with ?sound=1 in the page address (or localStorage
+// thd7x-sound = 1). The engine then gives the DSP what time is left, so the radio keeps real time; the state's
+// audio.rate is the measured sample rate (48000 = sound at real time; panel.js shows "sound 0.62x" below 0.95).
+const SOUND = /[?&#]sound=1\b/.test(location.href) || (() => { try { return localStorage.getItem('thd7x-sound') === '1'; } catch (e) { return false; } })();
+let audioRate = 48000, engine = {};   // engine: the worker's last stat (speed, virtual time, DSP share)
 
 // ------------------------------------------------------------------------------------------------ IndexedDB
 const DB = new Promise((ok, bad) => {
@@ -46,8 +51,8 @@ async function loadList() {
 function state() {
   return { phase, mode: phase === 'off' ? null : mode, elapsed: phase === 'off' ? 0 : Math.round((Date.now() - started) / 1000),
     boot_secs: readyAt ? Math.round((readyAt - started) / 1000) : 0, seq, error, ptt,
-    audio: { streaming: audioSinks.size > 0 && phase !== 'off', rate: 48000, mic_samples: 0 },
-    images, platform: 'web',
+    audio: { streaming: audioSinks.size > 0 && phase !== 'off', rate: SOUND ? audioRate : 0, mic_samples: 0, sound: SOUND },
+    images, platform: 'web', engine,
     importer: { ...importer, elapsed: importer.running ? Math.round((Date.now() - importer.started) / 1000) : 0 } };
 }
 
@@ -60,6 +65,8 @@ function onWorker({ data: d }) {
     phase = 'ready'; readyAt = Date.now();
   } else if (d.t === 'stat') {
     if (d.dirty) dirty = true;
+    if (d.dsp && d.audioRate) audioRate = d.audioRate;
+    engine = { speed: d.speed, vtime: d.vtime, dsp: d.dsp, dspShare: d.dspShare, audioRate: d.audioRate };
     if (dirty && Date.now() - lastSave > SAVE_EVERY) save();
   } else if (d.t === 'saved') {
     const rec = saving; saving = null;
@@ -91,7 +98,7 @@ async function start(name) {
   worker.onmessage = onWorker;
   mode = name; phase = 'booting'; started = Date.now(); readyAt = 0; error = ''; dirty = false; lastSave = Date.now();
   worker.postMessage({ t: 'load', image: rec.image, settings: rec.settings || undefined,
-                       machine: RADIO === 'd75' ? 'thd75' : 'thd74' });
+                       machine: RADIO === 'd75' ? 'thd75' : 'thd74', dsp: SOUND });
 }
 async function stop() {
   if (!worker) return;

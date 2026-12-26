@@ -11,6 +11,7 @@
 
 void shim_input_key(int qcode, bool down);
 void thd74_dsp_lite_poll(void);
+extern int thd74_dsp_lite_share;
 extern void (*thd74_dsp_lite_audio)(const int32_t *frame);
 
 /* speaker channel (frame[0]) as s16 at 48 kHz, for the worker */
@@ -95,6 +96,8 @@ int X(e_load)(uint8_t *image, uint32_t size, int machine, int dsp)
 }
 
 void X(e_set_rtc)(double unix_seconds) { shim_rtc_base = (time_t)unix_seconds - shim_virtual_ns / 1000000000LL; }
+/* per mille of guest time the DSP simulator runs (1000 = all; less = UI at real time, sound with gaps) */
+void X(e_set_dsp_share)(int permille) { thd74_dsp_lite_share = permille < 50 ? 50 : permille > 1000 ? 1000 : permille; }
 void X(e_set_ns_per_insn)(int ns) { if (ns > 0) shim_ns_per_insn = ns; }
 
 /* run `us` microseconds of virtual time; returns the number of instructions executed */

@@ -12,6 +12,7 @@ let lastFrameHash = -1, speed = 0, frames = 0, statAt = 0, radio = 'thd74';
 let later = [];                 // timed actions in virtual time: {at: µs, fn}
 const after = (us, fn) => { later.push({ at: E.e_virtual_us() + us, fn }); later.sort((a, b) => a.at - b.at); };
 let firstBoot = null;           // TH-D74 image without a settings store: {sum, since} until the store is written
+let dsp = false, dspShare = 1000, audN = 0, audAt = 0, audRate = 0;   // DSP on: its share of guest time (per mille), sound rate
 let knobTaps = 0;               // TH-D75: queued knob detents, played as UP/DOWN taps (+ = clockwise)
 
 function wasiImports(module) {
@@ -88,10 +89,21 @@ function tick() {
     const pcm = new Int16Array(E.memory.buffer, E.e_audio(), na).slice();
     postMessage({ t: 'audio', rate: 48000, pcm }, [pcm.buffer]);
   }
+  audN += na;
   if (now - statAt > 500) {
     statAt = now;
+    if (dsp) {
+      // samples per wall second (48000 = sound at real time); the DSP's share follows the headroom so that the
+      // radio itself keeps real time: below 1.0x the sound has gaps, the UI does not slow down
+      if (audAt) audRate = audRate ? audRate * 0.5 + 0.5 * audN * 1000 / (now - audAt) : audN * 1000 / (now - audAt);
+      audN = 0; audAt = now;
+      if (!firstBoot && !maxSpeed && speed) {
+        dspShare = Math.max(50, Math.min(1000, dspShare * Math.max(0.7, Math.min(1.15, speed / 1.15))));
+        E.e_set_dsp_share(Math.round(dspShare));
+      }
+    }
     postMessage({ t: 'stat', speed, vtime: E.e_virtual_us() / 1e6, idle: E.e_idle_us() / 1e6, insns: E.e_insns(),
-                  frames, radio, firstBoot: !!firstBoot, tx: !(gpio & GPIO_PTT), off: false, dirty: !!E.e_flash_dirty() });
+                  frames, radio, firstBoot: !!firstBoot, dsp, dspShare: dsp ? Math.round(dspShare) : 0, audioRate: dsp ? Math.round(audRate) : 0, tx: !(gpio & GPIO_PTT), off: false, dirty: !!E.e_flash_dirty() });
   }
 }
 
@@ -149,6 +161,7 @@ onmessage = async ({ data: d }) => {
       // the radio: as asked, else from the firmware header at flash 0x200080 (EX-5210 = TH-D75)
       const hdr = String.fromCharCode(...src.subarray(0x200080, 0x200087));
       radio = d.machine === 'thd75' || d.machine === 'thd74' ? d.machine : hdr === 'EX-5210' ? 'thd75' : 'thd74';
+      dsp = !!d.dsp;
       const rc = E.e_load(p, src.length, radio === 'thd75' ? 1 : 0, d.dsp ? 1 : 0);   // DSP (sound) only when asked: it costs speed
       if (rc) throw new Error('the image does not start (code ' + rc + ')');
       if (radio === 'thd74' && storeType(src) === null) {

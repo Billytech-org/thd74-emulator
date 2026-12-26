@@ -105,8 +105,11 @@ static void prof_dump(void)
         fprintf(stderr, "prof %08x %5.1f%% (lr %08x)\n", prof_tab[i].pc, 100.0 * prof_tab[i].n / tot, prof_tab[i].lr);
 }
 
+extern int thd74_dsp_lite_share;
+
 int main(int argc, char **argv)
 {
+    if (getenv("THD7X_DSP_SHARE")) thd74_dsp_lite_share = atoi(getenv("THD7X_DSP_SHARE"));   /* per mille, as e_set_dsp_share */
     int power = 1, idle = 1;
     const char *card = NULL;
     const char *flash = NULL, *out = "lcd.ppm", *mach = "thd74", *wout = NULL;
