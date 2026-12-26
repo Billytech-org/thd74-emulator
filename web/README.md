@@ -281,3 +281,9 @@ Also tried and dropped: `run_loading()`, step()'s sequence specialised for SPLOO
 and buffer bookkeeping; speaker identical in both benchmarks). It took 6.3 M of the 12.1 M loading cycles (the rest are
 SPMASK/SPKERNEL packets and NOP cycles) and the total still went up: 80.34 G inlined, 80.52 G out of line. In those cycles
 step() costs what the instructions cost, not its general checks.
+Pages rebuilt at a938d2c (th-d74 sha256 02f92119d91aec85..., th-d75 970be315ab378c7f...) and tested: chromium_page.py d74
+(stock V1.11), d75 (stock V1.03 zip) and d75 (FrankenVerter V1.03, kind 'frank') PASS, each with the card kept (9 chunks);
+chromium_sound.py d74 PASS (radio 1.003x, sound 0.32x, rx tone RMS 6910) and d75 PASS (radio 0.995x, sound 0.50x, rx tone
+RMS 4607) at host load 16-20 (other jobs). The iteration 8 D74 page back to back under the same load: radio 0.998x, sound
+0.29x. Sound numbers here follow the host's load, not the code. Note: the page's IndexedDB is now version 2; an older page
+cannot open it once a new page has (the images stay; the old page would show a database error).
