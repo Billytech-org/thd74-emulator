@@ -78,8 +78,9 @@ log lines, and in a few D75 fixes, which are now in the one copy: the SPLOOP dra
 lines in `c6x_dsp.c`, the SPI1 behaviour (log, ignore writes while disabled, and `rx-hold`, a qdev property the D75 machine
 sets), the I2C log lines with the PC (`thd7x_pc()`), and the D75 sub-MPU additions (FM seek, the G-then-E transmit order; the
 D74 order is unchanged). `thd75_dsp.c` was an older copy of `thd74_dsp.c` (no streams): the D75 machine uses `thd74_dsp.c`.
-The DSP decoder table `c674x_dec32.h` stays ours (generated from our own ISA table); the D75 project's has a few more
-entries (from probing TI's tools) that the D75 firmware has not needed in these tests. Model differences: firmware header
+The DSP decoder table `c674x_dec32.h` stays ours (generated from our own ISA table); the D75 project's copy is generated
+differently (from probing TI's tools) and has extra entries. The two have not been compared entry by entry; with ours, the
+D75 DSP ran 8 s (native, DSP on) without a decoder message. Model differences: firmware header
 (EX-4409 / EX-5210), SD_DET on GP8[10], the 0x6B I2C stub, SPI rx-hold. The TH-D74 runs the same instructions as before
 (138159960 in 18 s virtual, same frame).
 
