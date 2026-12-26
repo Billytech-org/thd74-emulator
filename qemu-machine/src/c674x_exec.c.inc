@@ -155,7 +155,7 @@ static void cr_write(C674x *c, int n, uint32_t v)
     }
 }
 
-static void commit(C674x *c, uint64_t upto)
+static inline __attribute__((always_inline)) void commit(C674x *c, uint64_t upto)
 {
     int j = 0;
     for (int i = 0; i < c->npend; i++) {

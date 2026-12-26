@@ -14,10 +14,12 @@ srcs = [WEB / 'lite' / 'engine.c', WEB / 'core' / 'arm926.c', *sorted((WEB / 'sh
         *sorted(M.glob('omapl138_*.c')), *sorted(M.glob('thd74*.c')), M / 'c6x_dsp.c', M / 'c674x.c']
 OBJ.mkdir(parents=True, exist_ok=True)
 objs = []
+# every header and included .c.inc counts for every object (the machine's c674x.c includes its executor)
+deps = max(h.stat().st_mtime for d, pat in ((WEB / 'shim', '**/*.h'), (WEB / 'core', '*.h'), (M, '*.h'), (M, '*.inc'))
+           for h in d.glob(pat))
 for s in srcs:
     o = OBJ / (s.stem + '.o')
-    if not o.exists() or o.stat().st_mtime < max(s.stat().st_mtime, *(h.stat().st_mtime for h in (WEB / 'shim').glob('*.h')),
-                                                   *(h.stat().st_mtime for h in (WEB / 'core').glob('*.h'))):
+    if not o.exists() or o.stat().st_mtime < max(s.stat().st_mtime, deps):
         subprocess.run(CC + CFLAGS + ['-c', str(s), '-o', str(o)], check=True)
     objs.append(str(o))
 wasm = OUT / 'thd7x-engine.wasm'

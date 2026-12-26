@@ -524,6 +524,34 @@ static void sim_mbox_log(C6xDsp *core, const char *dir, hwaddr a)
  * by writing CHIPSIG3 = 1. (Inferred from both programs; SPRUH77C 11.5.20
  * says only that writing 1 "sets the interrupt".)
  */
+#ifdef THD7X_LITE
+/* THD7X_DSP_SPLIT_MS experiment (see thd74_dsp_lite_poll) */
+static struct {
+    int ms;
+    bool dirty;                 /* a CHIPSIG event since the last merge */
+    uint64_t last;              /* DSP cycle of the last merge */
+    uint8_t *arm[2], *dsp[2], *shadow[2];
+    uint64_t merges, bytes_arm, bytes_dsp, conflicts, outside;
+    struct { uint32_t page; uint64_t rd, wr; } pages[16];   /* outside accesses by 64 KiB page */
+} split;
+
+static void split_outside(uint32_t a, bool wr)
+{
+    int i;
+    split.outside++;
+    for (i = 0; i < 16 && split.pages[i].page && split.pages[i].page != (a >> 16); i++) {
+    }
+    if (i < 16) {
+        split.pages[i].page = a >> 16;
+        if (wr) {
+            split.pages[i].wr++;
+        } else {
+            split.pages[i].rd++;
+        }
+    }
+}
+#endif
+
 static void sim_chipsig(DspState *s, uint32_t val, bool from_dsp)
 {
     uint32_t rise = val & 0x1F, in = 0;
@@ -532,6 +560,9 @@ static void sim_chipsig(DspState *s, uint32_t val, bool from_dsp)
                 val & 0x1F, s->chipsig);
 
     s->chipsig |= val & 0x1F;
+#ifdef THD7X_LITE
+    split.dirty = true;
+#endif
     if (rise & (1u << 2)) {
         sim_mbox_log(s->core, "DSP->ARM", MBOX_TO_ARM);
         in |= INBOX_CHIPINT2;
@@ -668,6 +699,11 @@ static uint32_t sim_ext_read(void *opaque, uint32_t a, int size)
     uint32_t v = 0;
 
     BQL_LOCK_GUARD();
+#ifdef THD7X_LITE
+    if (split.ms && a - THD74_DDR_BASE < THD74_DDR_SIZE) {
+        split_outside(a, false);
+    }
+#endif
     if (a == CHIPSIG_ADDR || a == CHIPSIG_ADDR + 4) {
         v = s->chipsig;
     } else {
@@ -685,6 +721,11 @@ static void sim_ext_write(void *opaque, uint32_t a, uint32_t v, int size)
     DspState *s = opaque;
 
     BQL_LOCK_GUARD();
+#ifdef THD7X_LITE
+    if (split.ms && a - THD74_DDR_BASE < THD74_DDR_SIZE) {
+        split_outside(a, true);
+    }
+#endif
     if (a == CHIPSIG_ADDR) {
         sim_chipsig(s, v, true);
         return;
@@ -1242,6 +1283,90 @@ static bool lite_dsp_run;
  */
 int thd74_dsp_lite_share = 1000;
 
+/*
+ * Experiment for a DSP in a second web worker (no shared memory there): with
+ * THD7X_DSP_SPLIT_MS=P the DSP works on its own copies of the two windows it
+ * shares with the ARM (shared RAM, the DDR window of its program; see rec_win),
+ * and the copies are merged byte by byte (the side that changed a byte since
+ * the last merge wins) every P ms of DSP time and whenever CHIPSIG signals
+ * either way, as messages between two workers would carry them. DDR outside
+ * the window goes through ext_read/ext_write and is counted: a split needs it
+ * to be unused. Statistics go to stderr at exit.
+ */
+
+static void split_merge(void)
+{
+    for (int w = 0; w < 2; w++) {
+        uint8_t *a = split.arm[w], *d = split.dsp[w], *sh = split.shadow[w];
+        uint32_t n = rec_win[w].size;
+        for (uint32_t i = 0; i < n; i += 8) {
+            uint64_t va, vd, vs;
+            memcpy(&va, a + i, 8);
+            memcpy(&vd, d + i, 8);
+            memcpy(&vs, sh + i, 8);
+            if (va == vs && vd == vs) {
+                continue;
+            }
+            for (int j = i; j < i + 8; j++) {
+                if (a[j] != sh[j]) {
+                    split.bytes_arm++;
+                    if (d[j] != sh[j] && d[j] != a[j]) {
+                        split.conflicts++;
+                    }
+                    sh[j] = d[j] = a[j];
+                } else if (d[j] != sh[j]) {
+                    split.bytes_dsp++;
+                    sh[j] = a[j] = d[j];
+                }
+            }
+        }
+    }
+    split.merges++;
+    split.dirty = false;
+    if (lite_dsp && lite_dsp->core) {
+        split.last = lite_dsp->core->cpu.cycle;
+    }
+}
+
+static void split_report(void)
+{
+    fprintf(stderr, "dsp split %d ms: %" PRIu64 " merges, %" PRIu64 " bytes from the ARM, %" PRIu64
+            " from the DSP, %" PRIu64 " conflicts, %" PRIu64 " DSP accesses to DDR outside the window\n",
+            split.ms, split.merges, split.bytes_arm, split.bytes_dsp, split.conflicts, split.outside);
+    for (int i = 0; i < 16 && split.pages[i].page; i++) {
+        fprintf(stderr, "  outside the window: 0x%04x0000 +64K: %" PRIu64 " reads, %" PRIu64 " writes\n",
+                split.pages[i].page, split.pages[i].rd, split.pages[i].wr);
+    }
+}
+
+/* sim_start: give the DSP its own copies of the windows (ram/host as for c6x_dsp_init) */
+static int split_setup(uint32_t (*ram)[2], uint8_t **host, int n)
+{
+    const char *e = getenv("THD7X_DSP_SPLIT_MS");
+    uint8_t *sh = host[1], *ddr = host[2];
+
+    if (!e || atoi(e) <= 0 || n != 4) {
+        return n;
+    }
+    split.ms = atoi(e);
+    split.arm[0] = sh;
+    split.arm[1] = ddr + (rec_win[1].base - THD74_DDR_BASE);
+    for (int w = 0; w < 2; w++) {
+        split.dsp[w] = g_malloc(rec_win[w].size);
+        split.shadow[w] = g_malloc(rec_win[w].size);
+        memcpy(split.dsp[w], split.arm[w], rec_win[w].size);
+        memcpy(split.shadow[w], split.arm[w], rec_win[w].size);
+    }
+    /* L2, its alias, shared RAM (copy), the DDR window (copy); the rest of DDR is not RAM to the DSP */
+    ram[1][1] = rec_win[0].size;
+    host[1] = split.dsp[0];
+    ram[2][0] = rec_win[1].base;
+    ram[2][1] = rec_win[1].size;
+    host[2] = split.dsp[1];
+    atexit(split_report);
+    return n;
+}
+
 void thd74_dsp_lite_poll(void)
 {
     DspState *s = lite_dsp;
@@ -1258,7 +1383,14 @@ void thd74_dsp_lite_poll(void)
             s->sim_lag_ns += give;
         }
     }
+    if (split.ms && split.dirty) {
+        split_merge();                          /* the ARM's message reaches the DSP */
+    }
     while (sim_step(s, &lite_dsp_run) == SIM_RAN) {
+    }
+    if (split.ms && s->core &&
+        (split.dirty || s->core->cpu.cycle - split.last >= (uint64_t)split.ms * (DSP_HZ / 1000))) {
+        split_merge();
     }
 }
 #endif
@@ -1288,6 +1420,9 @@ static void sim_start(DspState *s)
         ram[n][0] = 0x00800000;                 /* L2 at its local address too */
         ram[n][1] = ram[0][1];
         host[n++] = host[0];
+#ifdef THD7X_LITE
+        n = split_setup(ram, host, n);
+#endif
         s->core = g_new0(C6xDsp, 1);
         c6x_dsp_init(s->core, &h, DSP_HZ, (const uint32_t (*)[2])ram, host, n);
         if (getenv("THD74_DSP_REC")) {
