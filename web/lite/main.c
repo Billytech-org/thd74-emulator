@@ -63,12 +63,16 @@ static void arm_idle_hint(ArmCpu *cpu)
         uint16_t b = 0, t = 0;
         address_space_read(&address_space_memory, idle_hints[i].branch, MEMTXATTRS_UNSPECIFIED, &b, 2);
         address_space_read(&address_space_memory, idle_hints[i].target, MEMTXATTRS_UNSPECIFIED, &t, 2);
-        uint16_t b2 = 0;
+        uint16_t b2 = 0, b3 = 0;
         if (idle_hints[i].branch2)
             address_space_read(&address_space_memory, idle_hints[i].branch2, MEMTXATTRS_UNSPECIFIED, &b2, 2);
+        if (idle_hints[i].branch3)
+            address_space_read(&address_space_memory, idle_hints[i].branch3, MEMTXATTRS_UNSPECIFIED, &b3, 2);
         if (b == idle_hints[i].branch_insn && t == idle_hints[i].target_insn &&
-            (!idle_hints[i].branch2 || b2 == idle_hints[i].branch2_insn)) {
+            (!idle_hints[i].branch2 || b2 == idle_hints[i].branch2_insn) &&
+            (!idle_hints[i].branch3 || b3 == idle_hints[i].branch3_insn)) {
             cpu->idle_branch2 = idle_hints[i].branch2;
+            cpu->idle_branch3 = idle_hints[i].branch3;
             cpu->idle_branch = idle_hints[i].branch;
             cpu->idle_target = idle_hints[i].target;
             fprintf(stderr, "idle hint: %s\n", idle_hints[i].what);

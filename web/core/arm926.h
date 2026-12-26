@@ -55,7 +55,7 @@ struct ArmCpu {
     /* idle hint: taking the branch at idle_branch to idle_target sleeps like WFI (0 = off).
      * For firmware whose idle task polls instead of waiting for interrupts. */
     uint32_t idle_branch, idle_target;
-    uint32_t idle_branch2;      /* a second branch to the same target (0 = none) */
+    uint32_t idle_branch2, idle_branch3;   /* more branches to the same target (0 = none) */
     uint64_t idle_hits;
 
     uint64_t insns;           /* executed instructions */

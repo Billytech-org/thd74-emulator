@@ -1186,7 +1186,7 @@ uint64_t arm_run(ArmCpu *c, uint64_t n)
             c->exc = 0;
             take_exception(c, ARM_MODE_ABT, 0x10, g_pc + 8, 0);
         }
-        if (g_npc == c->idle_target && c->idle_branch && (g_pc == c->idle_branch || g_pc == c->idle_branch2)) {
+        if (g_npc == c->idle_target && c->idle_branch && (g_pc == c->idle_branch || g_pc == c->idle_branch2 || g_pc == c->idle_branch3)) {
             c->halted = 1;
             c->idle_hits++;
         }
