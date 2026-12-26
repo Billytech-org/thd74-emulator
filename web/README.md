@@ -213,6 +213,6 @@ packet-cache tags in a separate small array (+1 % instructions, cycles within no
 before the first due one in place (+2 %). Profile-guided optimisation was not possible (no llvm-profdata on this host).
 Native determinism: two runs of thd7x-lite (D75, DSP simulator, 10 s) give identical speaker output and LCD; the speaker
 output is also identical to iteration 7's core. The LCD differs from a run a minute later only in the clock digits.
-Reference point: this host is a Xeon D-1541 (2.1 GHz, Broadwell) at load 10-17; the native replay runs at ~0.7-1.0x real
-time here. A current desktop core is typically 2-3x faster single-threaded, so sound near 1.0x on a visitor's desktop is
+Reference point: this host is a Xeon D-1541 (2.1 GHz, Broadwell) at load 10-17; the native replay (4 s) took 4.0-9.6 s of wall time here, i.e. ~0.4-1.0x real
+time. A current desktop core is typically 2-3x faster single-threaded, so sound near 1.0x on a visitor's desktop is
 plausible but NOT measured.
