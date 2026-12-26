@@ -10,7 +10,9 @@ a browser tab with the visitor's own firmware image:
 | `shim/include/` | stub headers at QEMU's include paths, so the machine sources compile as they are |
 | `lite/` | `thd7x-lite`, the native runner (`make -C web/lite`), and `engine.c`, the wasm exports |
 | `engine/` | `worker.js` (the page/engine contract below), `build.py` (wasm + one worker file + a plain test page), `test.html` |
-| `tests/` | lock-step tests against qemu-system-arm, the Node WASI runner, the Chromium test |
+| `importer/` | `thd7x_import.js`: the updater importer in plain JS (TH-D74 V1.11, TH-D75 V1.03; `.exe` or Kenwood's `.zip`) |
+| `page/` | `backend.js` (answers the desktop panel page's HTTP requests inside the page: worker, importer, IndexedDB) and `build.py` (the one-file pages) |
+| `tests/` | lock-step tests against qemu-system-arm, the Node WASI runner, the Chromium tests (`chromium_engine.py`, `chromium_page.py`), `importer_fixtures.mjs` (synthetic updaters) |
 
 GPL-2.0-or-later, like the machine sources it runs. Nothing from Kenwood is in here: you bring the flash image.
 
@@ -67,3 +69,32 @@ Decisions of this version:
 * With the DSP simulator (`dsp:true`) in Chromium: 0.28x real time paced, 0.57x flat out; the key beep arrives
   (natively the DSP keeps up with virtual time at 7 % load, 0.55x real time overall). The DSP simulator is the
   next thing to make faster; until then the DSP is off by default and the UI runs at real time.
+
+## Both radios, one source (iteration 2)
+
+`qemu-machine/src/thd74.c` registers two machines from one table (`Thd7xModel`): `-M thd74` and `-M thd75`. The TH-D75 project's
+copies of the shared files (omapl138_*, c674x/c6x_dsp, sub-MPU) were compared with ours: they differed in names (thd75_*), in
+log lines, and in a few D75 fixes, which are now in the one copy: the SPLOOP drain fix in `c674x_exec.c.inc`, EDMA/McASP log
+lines in `c6x_dsp.c`, the SPI1 behaviour (log, ignore writes while disabled, and `rx-hold`, a qdev property the D75 machine
+sets), the I2C log lines with the PC (`thd7x_pc()`), and the D75 sub-MPU additions (FM seek, the G-then-E transmit order; the
+D74 order is unchanged). `thd75_dsp.c` was an older copy of `thd74_dsp.c` (no streams): the D75 machine uses `thd74_dsp.c`.
+The DSP decoder table `c674x_dec32.h` stays ours (generated from our own ISA table); the D75 project's has a few more
+entries (from probing TI's tools) that the D75 firmware has not needed in these tests. Model differences: firmware header
+(EX-4409 / EX-5210), SD_DET on GP8[10], the 0x6B I2C stub, SPI rx-hold. The TH-D74 runs the same instructions as before
+(138159960 in 18 s virtual, same frame).
+
+## One-file web emulators
+
+    python3 web/engine/build.py && python3 web/page/build.py     # -> dist/th-d74-emulator.html, dist/th-d75-emulator.html
+
+Each page is the desktop panel page (`emu/panel/static`, faces and themes from `emu/panel/art`) unchanged, with
+`page/backend.js` in front of it: `fetch('/api/...')` and `fetch('/art/...')` are answered in the page. The visitor picks the
+updater (stock or FrankenVerter, `.exe` or `.zip`); the importer runs in the page, the image and the radio's settings stay in
+IndexedDB. CSP `connect-src 'none'`: nothing is uploaded. The TH-D74 first boot (the firmware writes its settings store, then
+waits on its logo) runs flat out in the worker and then resets the radio; the TH-D75 does its own reset.
+The knob on the TH-D75 is played as UP/DOWN taps: its encoder input is not modelled right yet (3 detents on GP6[10]/[11] made
+the frequency jump to -93.7296).
+
+Measured (Chromium headless, file://, busy 16-core host): import of the updater 6-7 s (D75 exe 43 MB, D74 zip); TH-D75 idle
+main screen 7.1x real-time headroom (6.9x flat out); TH-D74 6.4x (iteration 1). Native: TH-D74 4.4-7.6x, TH-D75 3.9-4.3x
+real time flat out. Sound: the DSP simulator is still off in the web build (0.28x real time with it, iteration 1).
