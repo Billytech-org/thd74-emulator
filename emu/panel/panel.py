@@ -91,6 +91,10 @@ if not WINDOWS:
 # Windows: no console window for QEMU when the panel runs under pythonw
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 MAX_UPDATER = 64 << 20                                     # /api/import upload limit
+# --radio: which radio this panel drives (one QEMU binary has both machines, -M thd74 and -M thd75)
+RADIO = "d74"
+RADIOS = {"d74": {"machine": "thd74", "model": "TH-D74", "version": "V1.11", "port": 6074},
+          "d75": {"machine": "thd75", "model": "TH-D75", "version": "V1.03", "port": 6075}}
 
 
 def tcp_listener():
@@ -487,7 +491,7 @@ class Radio:
             if not flash.exists():
                 self._copy(self.images[mode], flash)
             sock = d / "mon.sock"
-            cmd = [self.qemu, "-M", "thd74", "-drive", f"if=pflash,format=raw,file={flash}",
+            cmd = [self.qemu, "-M", RADIOS[RADIO]["machine"], "-drive", f"if=pflash,format=raw,file={flash}",
                    "-display", "none", "-serial", "null", "-no-reboot"]
             if self.monitor_kind == "stdio":
                 cmd += ["-monitor", "stdio"]
@@ -646,9 +650,17 @@ class Radio:
         self.hmp(f"qom-set /machine/adc ch3 {max(0, min(255, int(value)))}")
 
     def encoder(self, steps):
-        """Turn the tuning knob: steps detents, + = clockwise (qemu-machine/src/thd74.c, GP6[10]/GP6[11])."""
+        """Turn the tuning knob: steps detents, + = clockwise (qemu-machine/src/thd74.c, GP6[10]/GP6[11]).
+        TH-D75: its encoder input is not modelled right yet, so a detent is a tap of UP / DOWN, which tunes one
+        step as the knob does."""
         n = max(-64, min(64, int(steps)))
-        if n:
+        if n and RADIO == "d75":
+            def go(n):
+                k = "UP" if n > 0 else "DOWN"
+                for _ in range(min(abs(n), 16)):
+                    self.key(k, True); time.sleep(.12); self.key(k, False); time.sleep(.12)
+            threading.Thread(target=go, args=(n,), daemon=True).start()
+        elif n:
             self.hmp(f"qom-set /machine/gpio encoder {n}")
 
     # ------------------------------------------------------------------ screen
@@ -1022,6 +1034,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/presence":
             return self._presence()
         if path == "/":
+            if RADIO != "d74":                                 # the same page, this radio's name and updater
+                r = RADIOS[RADIO]
+                page = (self.static / "index.html").read_text().replace('data-radio="d74"', f'data-radio="{RADIO}"')
+                page = page.replace("TH-D74_V111_e.exe", f"{r['model']}_{r['version'].replace('.', '')}_e.exe")
+                page = page.replace("V1.11", r["version"]).replace("TH-D74", r["model"])
+                return self._send(200, page.encode(), "text/html; charset=utf-8")
             return self._file(self.static, "index.html")
         if path.startswith("/static/"):
             return self._file(self.static, path[len("/static/"):])
@@ -1174,7 +1192,9 @@ def make_card(path):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--port", type=int, default=int(os.environ.get("THD74_PANEL_PORT", 6074)))
+    ap.add_argument("--radio", choices=sorted(RADIOS), default="d74",
+                    help="which radio: d74 (TH-D74 V1.11, -M thd74) or d75 (TH-D75 V1.03, -M thd75)")
+    ap.add_argument("--port", type=int, default=int(os.environ.get("THD74_PANEL_PORT", 0)) or None)
     ap.add_argument("--qemu", default=os.environ.get("THD74_QEMU") or default_qemu())
     ap.add_argument("--image", action="append", default=[], metavar="NAME=PATH")
     ap.add_argument("--data", help="the importer's data folder (default: $THD74_DATA or the platform default)")
@@ -1197,7 +1217,17 @@ def main():
     ap.add_argument("--test-hooks", action="store_true", help="enable /api/test (ADC, audio-in file) for tests")
     ap.add_argument("qemu_args", nargs="*", help="extra QEMU arguments (after --)")
     a = ap.parse_args()
+    global RADIO
+    RADIO = a.radio
+    a.port = a.port or RADIOS[RADIO]["port"]
+    own_run = a.run
     a.run = a.run or default_run(a.data)
+    if RADIO != "d74":
+        # its own run folder (saved settings per image); the importer (tools/thd74_import.py) is TH-D74 only so far:
+        # give the TH-D75 images with --image NAME=PATH
+        if not own_run:
+            a.run = str(Path(a.run).with_name(Path(a.run).name + "-" + RADIO))
+        a.no_import = True
     images = find_images(a)
     if not os.access(a.qemu, os.X_OK):
         sys.exit(f"panel.py: {a.qemu} not found; build it with qemu-machine/setup.sh")
@@ -1243,7 +1273,7 @@ def main():
         threading.Thread(target=PRESENCE.watch, args=(radio, a.idle_exit), daemon=True).start()
     if a.start:
         radio.start(a.start)
-    log(f"TH-D74 panel on http://127.0.0.1:{a.port}/ images: {', '.join(images) or '(none yet: import page)'}")
+    log(f"{RADIOS[RADIO]['model']} panel on http://127.0.0.1:{a.port}/ images: {', '.join(images) or '(none yet: import page)'}")
     srv.serve_forever()
 
 
