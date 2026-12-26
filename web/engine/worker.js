@@ -68,7 +68,13 @@ function sendFrame(force) {
   postMessage({ t: 'frame', w, h, rgb }, [rgb.buffer]);
 }
 
-// pacing: keep virtual time with wall time (or run flat out with speed.max); 16 ms ticks
+// pacing: keep virtual time with wall time (or run flat out with speed.max); 16 ms ticks. With the DSP on, the
+// engine is short of CPU: a tick that ends behind schedules the next one at once (a MessageChannel message, which
+// no timer clamping delays) instead of idling until the next 16 ms tick, so the worker can use its whole thread
+// (the 16 ms interval alone allows 12 of every 16 ms). Messages from the page still run between ticks.
+const kick = new MessageChannel();
+let kicked = false;
+kick.port1.onmessage = () => { kicked = false; tick(); };
 function tick() {
   if (paused || !E) return;
   const now = performance.now();
@@ -80,6 +86,7 @@ function tick() {
     if (firstBoot && E.e_virtual_us() >= firstBoot.next) { firstBoot.next += 1e6; firstBootStep(); if (!firstBoot) break; }
   }
   if (debt < -50) debt = -50;
+  if (dsp && !firstBoot && debt >= 5 && !kicked) { kicked = true; kick.port2.postMessage(0); }
   const d = performance.now() - t0;
   if (ran && d > 0.2) speed = speed ? speed * 0.9 + (ran / d) * 0.1 : ran / d;
   sendFrame(false);
@@ -97,7 +104,7 @@ function tick() {
       if (audAt) audRate = audRate ? audRate * 0.5 + 0.5 * audN * 1000 / (now - audAt) : audN * 1000 / (now - audAt);
       audN = 0; audAt = now;
       if (!firstBoot && !maxSpeed && speed) {
-        dspShare = Math.max(50, Math.min(1000, dspShare * Math.max(0.7, Math.min(1.15, speed / 1.15))));
+        dspShare = Math.max(50, Math.min(1000, dspShare * Math.max(0.7, Math.min(1.15, speed / 1.05))));
         E.e_set_dsp_share(Math.round(dspShare));
       }
     }
