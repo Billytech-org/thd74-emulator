@@ -75,6 +75,9 @@ try:
     post('/api/key', {'key': 'MENU', 'down': True}); time.sleep(0.25); post('/api/key', {'key': 'MENU', 'down': False}); time.sleep(3)
     _, rgb2 = get('/api/frame?since=-1'); png(out / 'menu.png', rgb2)
     check('MENU changes the LCD', hashlib.sha1(rgb2).hexdigest() != h0)
+    post('/api/encoder', {'steps': 2}); time.sleep(2)
+    _, rgb3 = get('/api/frame?since=-1'); png(out / 'knob.png', rgb3)
+    check('tuning knob (2 detents) changes the LCD', hashlib.sha1(rgb3).hexdigest() != hashlib.sha1(rgb2).hexdigest())
     post('/api/key', {'key': 'MENU', 'down': True}); time.sleep(0.25); post('/api/key', {'key': 'MENU', 'down': False}); time.sleep(2)
     post('/api/key', {'key': 'PTT', 'down': True}); time.sleep(1.5); ptt = state()['ptt']
     post('/api/key', {'key': 'PTT', 'down': False}); time.sleep(1.5)
