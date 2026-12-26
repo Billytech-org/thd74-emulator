@@ -55,6 +55,21 @@ with sync_playwright() as p:
     pg.wait_for_timeout(2500)
     seq1 = pg.evaluate('() => +document.querySelector("canvas").dataset.seq || 0')
     check(seq1 > seq0, f'MENU changed the LCD with sound on (frame {seq0} -> {seq1})')
+    # received audio: a 1 kHz tone into band A (rx opens its squelch) must reach the speaker; silence before
+    pg.evaluate('() => { window.thd74.press("MENU"); setTimeout(() => window.thd74.release("MENU"), 300); }')   # back to the main screen
+    pg.wait_for_timeout(3000)
+    lv0 = st(pg)['audio'].get('level', -1)
+    tone = '''() => { const n = 48000; const p = new Int16Array(n);
+      for (let i = 0; i < n; i++) p[i] = Math.round(8000 * Math.sin(2 * Math.PI * 1000 * i / 48000));
+      window.thd7xBackend.rx(p); }'''
+    lv1 = 0
+    for _ in range(6):                      # 6 s of tone, 1 s at a time (the engine keeps at most 2 s queued)
+        pg.evaluate(tone); pg.wait_for_timeout(1000)
+        lv1 = max(lv1, st(pg)['audio'].get('level', -1))
+    pg.wait_for_timeout(6000)
+    lv2 = st(pg)['audio'].get('level', -1)
+    check(lv0 < 300 and lv1 > 1000, f'rx tone reaches the speaker (speaker RMS before {lv0}, with the tone {lv1})')
+    check(lv2 < 300, f'squelch closes after the rx audio (speaker RMS {lv2})')
     status = pg.evaluate('() => (document.getElementById("status") || {}).textContent || ""')
     print('   status line:', status)
     pg.locator('#radio').screenshot(path=str(out / 'sound.png'))

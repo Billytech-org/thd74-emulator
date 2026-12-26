@@ -21,6 +21,7 @@ const SAVE_EVERY = 20000;        // ms between settings saves while the firmware
 // audio.rate is the measured sample rate (48000 = sound at real time; panel.js shows "sound 0.62x" below 0.95).
 const SOUND = /[?&#]sound=1\b/.test(location.href) || (() => { try { return localStorage.getItem('thd7x-sound') === '1'; } catch (e) { return false; } })();
 let audioRate = 48000, engine = {};   // engine: the worker's last stat (speed, virtual time, DSP share)
+let audioLevel = 0;            // speaker RMS (s16), smoothed over the last audio messages
 
 // ------------------------------------------------------------------------------------------------ IndexedDB
 const DB = new Promise((ok, bad) => {
@@ -51,7 +52,7 @@ async function loadList() {
 function state() {
   return { phase, mode: phase === 'off' ? null : mode, elapsed: phase === 'off' ? 0 : Math.round((Date.now() - started) / 1000),
     boot_secs: readyAt ? Math.round((readyAt - started) / 1000) : 0, seq, error, ptt,
-    audio: { streaming: audioSinks.size > 0 && phase !== 'off', rate: SOUND ? audioRate : 0, mic_samples: 0, sound: SOUND },
+    audio: { streaming: audioSinks.size > 0 && phase !== 'off', rate: SOUND ? audioRate : 0, mic_samples: 0, sound: SOUND, level: Math.round(audioLevel) },
     images, platform: 'web', engine,
     importer: { ...importer, elapsed: importer.running ? Math.round((Date.now() - importer.started) / 1000) : 0 } };
 }
@@ -72,6 +73,9 @@ function onWorker({ data: d }) {
     const rec = saving; saving = null;
     if (rec) { rec.settings = d.settings; dbPut(rec).catch(e => { error = 'settings not saved: ' + e; }); }
   } else if (d.t === 'audio') {
+    let e = 0;
+    for (let i = 0; i < d.pcm.length; i++) e += d.pcm[i] * d.pcm[i];
+    if (d.pcm.length) audioLevel = audioLevel * 0.8 + 0.2 * Math.sqrt(e / d.pcm.length);   // speaker RMS, smoothed
     const b = new Uint8Array(d.pcm.buffer, d.pcm.byteOffset, d.pcm.byteLength);
     for (const s of audioSinks) { try { s.enqueue(b.slice()); } catch (e) { audioSinks.delete(s); } }
   } else if (d.t === 'firstboot') {
@@ -160,7 +164,13 @@ async function route(method, path, query, init) {
     doImport(init.body, name);
     return json({ ok: true, ...state() });
   }
-  if (path === '/api/mic') return json({ ok: true, taken: 0 });
+  if (path === '/api/mic') {   // raw s16le mono 48 kHz, as panel.py; into the DSP's mic input (needs sound on)
+    const b = init.body instanceof ArrayBuffer ? init.body : ArrayBuffer.isView(init.body) ?
+      init.body.buffer.slice(init.body.byteOffset, init.body.byteOffset + init.body.byteLength) : null;
+    const pcm = b ? new Int16Array(b, 0, b.byteLength >> 1) : null;
+    if (worker && pcm && pcm.length) worker.postMessage({ t: 'mic', pcm }, [pcm.buffer]);
+    return json({ ok: true, taken: pcm ? pcm.length * 2 : 0 });
+  }
   let body = {};
   try { body = JSON.parse(init.body || '{}'); } catch (e) { /* empty */ }
   try {
@@ -207,6 +217,8 @@ if (window.AudioWorklet && ART['@audio-worklet.js']) {
   AudioWorklet.prototype.addModule = function (u, o) { return add.call(this, /audio-worklet\.js$/.test(u) ? blob : u, o); };
 }
 window.addEventListener('pagehide', () => { if (dirty) save(); });
-window.thd7xBackend = { state, start, stop, save };
+// rx(Int16Array 48 kHz): received audio into band A (the worker opens its squelch while it plays); needs sound on
+function rx(pcm) { if (worker && pcm && pcm.length) worker.postMessage({ t: 'rx', pcm }); }
+window.thd7xBackend = { state, start, stop, save, rx };
 loadList().catch(e => { error = 'IndexedDB: ' + e; importer.available = false; });
 })();

@@ -33,6 +33,29 @@ int X(e_audio_take)(void)
     while (aud_r != aud_w && n < AUD_N) aud_out[n++] = aud[aud_r++ % AUD_N];
     return n;
 }
+/* audio in (the worker's rx / mic PCM, s16 48 kHz) into the DSP's McASP0 AXR0 slot 0, as panel.py's mic */
+extern int (*thd74_dsp_lite_audio_in)(int16_t *x);
+#define AIN_N (48000 * 2)
+static int16_t ain[AIN_N], ain_stage[8192];
+static uint32_t ain_w, ain_r;
+static int lite_audio_in(int16_t *x)
+{
+    if (ain_r == ain_w) return 0;
+    *x = ain[ain_r++ % AIN_N];
+    return 1;
+}
+int16_t *X(e_ain_buf)(void) { return ain_stage; }
+uint32_t X(e_ain_max)(void) { return sizeof(ain_stage) / sizeof(ain_stage[0]); }
+/* queue n samples from e_ain_buf(); at most 2 s are kept (the oldest go). Returns the samples queued in all */
+uint32_t X(e_ain_push)(uint32_t n)
+{
+    if (n > sizeof(ain_stage) / sizeof(ain_stage[0])) n = sizeof(ain_stage) / sizeof(ain_stage[0]);
+    for (uint32_t i = 0; i < n; i++) ain[ain_w++ % AIN_N] = ain_stage[i];
+    if (ain_w - ain_r > AIN_N) ain_r = ain_w - AIN_N;
+    thd74_dsp_lite_audio_in = lite_audio_in;
+    return ain_w - ain_r;
+}
+
 static ArmCpu *cpu;
 static uint8_t *flash;
 static uint32_t flash_size;
@@ -68,6 +91,7 @@ int X(e_load)(uint8_t *image, uint32_t size, int machine, int dsp)
         shim_set_poll(thd74_dsp_lite_poll);
         thd74_dsp_lite_audio = lite_audio;
     }
+    ain_r = ain_w;
     flash = image;
     flash_size = size;
     flash_blk = shim_drive_attach(IF_PFLASH, 0, flash, size, "flash");

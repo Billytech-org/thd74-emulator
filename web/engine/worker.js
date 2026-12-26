@@ -74,6 +74,7 @@ function sendFrame(force) {
 // (the 16 ms interval alone allows 12 of every 16 ms). Messages from the page still run between ticks.
 const kick = new MessageChannel();
 let kicked = false;
+let rxUntil = 0;                // 'rx' audio: virtual time (us) at which band A's squelch closes again
 kick.port1.onmessage = () => { kicked = false; tick(); };
 function tick() {
   if (paused || !E) return;
@@ -85,6 +86,7 @@ function tick() {
     E.e_run(5000); ran += 5; debt -= 5;
     if (firstBoot && E.e_virtual_us() >= firstBoot.next) { firstBoot.next += 1e6; firstBootStep(); if (!firstBoot) break; }
   }
+  if (rxUntil && E.e_virtual_us() >= rxUntil) { rxUntil = 0; qom('/machine/adc', 'ch6', '0x80'); }
   if (debt < -50) debt = -50;
   if (dsp && !firstBoot && debt >= 5 && !kicked) { kicked = true; kick.port2.postMessage(0); }
   const d = performance.now() - t0;
@@ -194,7 +196,25 @@ onmessage = async ({ data: d }) => {
     }
     // v is 0..200 (the page/engine contract); the volume knob is the ADC's channel 3, 0..255 as emu/panel/panel.py
     case 'volume': qom('/machine/adc', 'ch3', String(Math.round(Math.max(0, Math.min(200, +d.v || 0)) * 255 / 200))); break;
-    case 'rx': case 'mic': break;   // audio in: not in this build yet
+    // audio in (Int16Array, 48 kHz mono) into the DSP's McASP0 AXR0 slot 0 (band A's FM detector output, and the
+    // mic while transmitting), as the desktop panel's mic; needs the DSP (sound on). 'rx' also opens band A's squelch
+    // (ADC ch6, noise, 0x20 = signal) while it plays, and closes it (0x80) 0.2 s after the last sample
+    case 'rx': case 'mic': {
+      if (!dsp || !d.pcm || !d.pcm.length) break;
+      const pcm = d.pcm instanceof Int16Array ? d.pcm : new Int16Array(d.pcm);
+      const max = E.e_ain_max();
+      let queued = 0;
+      for (let i = 0; i < pcm.length; i += max) {
+        const n = Math.min(max, pcm.length - i);
+        new Int16Array(E.memory.buffer, E.e_ain_buf(), n).set(pcm.subarray(i, i + n));
+        queued = E.e_ain_push(n);
+      }
+      if (d.t === 'rx') {
+        if (!rxUntil) qom('/machine/adc', 'ch6', '0x20');
+        rxUntil = E.e_virtual_us() + queued * 1e6 / 48000 + 200000;
+      }
+      break;
+    }
     default: throw new Error('unknown message ' + d.t);
     }
   } catch (e) {

@@ -106,6 +106,26 @@ static void prof_dump(void)
 }
 
 extern int thd74_dsp_lite_share;
+extern int (*thd74_dsp_lite_audio_in)(int16_t *x);
+extern void (*thd74_dsp_lite_audio)(const int32_t *frame);
+
+/* -A FILE[@SECONDS]: s16le 48 kHz played into the DSP's audio-in from SECONDS on; -S FILE: speaker out (s16le) */
+static int16_t *ain_data;
+static size_t ain_n, ain_pos;
+static int64_t ain_from_ns;
+extern int64_t shim_virtual_ns;
+static int main_audio_in(int16_t *x)
+{
+    if (shim_virtual_ns < ain_from_ns || ain_pos >= ain_n) return 0;
+    *x = ain_data[ain_pos++];
+    return 1;
+}
+static FILE *spk_out;
+static void main_audio_out(const int32_t *frame)
+{
+    int16_t v = frame[0] >> 16;
+    fwrite(&v, 2, 1, spk_out);
+}
 
 int main(int argc, char **argv)
 {
@@ -127,6 +147,18 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-P")) power = 0;
         else if (!strcmp(argv[i], "-I")) idle = 0;
         else if (!strcmp(argv[i], "-c") && i + 1 < argc) card = argv[++i];
+        else if (!strcmp(argv[i], "-A") && i + 1 < argc) {
+            char *at = strchr(argv[++i], '@');
+            gchar *data = NULL; gsize len = 0;
+            if (at) { *at = 0; ain_from_ns = (int64_t)(atof(at + 1) * 1e9); }
+            if (!g_file_get_contents(argv[i], &data, &len, NULL)) { fprintf(stderr, "cannot read %s\n", argv[i]); return 1; }
+            ain_data = (int16_t *)data; ain_n = len / 2;
+            thd74_dsp_lite_audio_in = main_audio_in;
+        }
+        else if (!strcmp(argv[i], "-S") && i + 1 < argc) {
+            if (!(spk_out = fopen(argv[++i], "wb"))) { perror(argv[i]); return 1; }
+            thd74_dsp_lite_audio = main_audio_out;
+        }
         else if (!strcmp(argv[i], "-g") && i + 1 < argc) { if (!shim_global_set(argv[++i])) fprintf(stderr, "bad -g %s\n", argv[i]); }
         else if (!strcmp(argv[i], "-v")) qemu_loglevel = LOG_UNIMP | LOG_GUEST_ERROR;
         else flash = argv[i];

@@ -781,10 +781,19 @@ static void sim_audio_out(void *opaque, int slot, int ser, uint32_t v)
     }
 }
 
+/* lite build: when set, audio-in (audio-in-ser / audio-in-slot) takes its samples from this hook,
+ * which returns 1 with a sample or 0 for silence (the web worker's rx / mic PCM) */
+int (*thd74_dsp_lite_audio_in)(int16_t *x);
+
 static uint32_t sim_audio_in(void *opaque, int slot, int ser)
 {
     DspState *s = opaque;
     uint32_t v;
+
+    if (thd74_dsp_lite_audio_in && ser == s->ain_ser && slot == s->ain_slot) {
+        int16_t x;
+        return thd74_dsp_lite_audio_in(&x) ? (uint32_t)(int32_t)x << s->ain_shift : 0;
+    }
 
     if (s->ain_stream && ser == s->ain_ser && slot == s->ain_slot) {
         int16_t x;
