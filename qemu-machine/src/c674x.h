@@ -101,7 +101,7 @@ typedef struct C6xInsn {
  * C6X_EPC_MAX instructions, copied from the decode cache in issue order
  * (stores last) and the address after it.
  */
-#define C6X_EPC_MAX 4
+#define C6X_EPC_MAX 8
 #define C6X_EPC_SIZE 16384
 typedef struct C6xEPC {
     uint32_t pc;            /* 1 = empty */
@@ -182,10 +182,16 @@ typedef struct C674x {
         bool reload_go;     /* SPMASKR issued: reload starts next cycle */
         struct { bool on; int base, started, first, end; } old;
         int ninsn;
+        uint16_t kvalid;    /* run_kernel(): stages whose issue list is built */
         C6xLoopInsn buf[C6X_LOOPBUF];
         /* buffer entries by loading cycle mod ii, the cycles they issue on */
         uint8_t nslot[C6X_MAXII];
         uint8_t slot[C6X_MAXII][C6X_LOOPBUF];
+        /* run_kernel(): per stage, the buffer entries in issue order (stores
+         * last) and the lowest / highest loading cycle among them */
+        uint8_t kn[C6X_MAXII];
+        int16_t kminlc[C6X_MAXII], kmaxlc[C6X_MAXII];
+        uint8_t kidx[C6X_MAXII][C6X_LOOPBUF];
     } sp;
 
     /* double-precision ops that read operand high halves after E1 */

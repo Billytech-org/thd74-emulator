@@ -805,9 +805,21 @@ static inline __attribute__((always_inline)) void exec_fast(C674x *c, const C6xI
 }
 
 /* returns the number of NOP cycles this instruction adds to its packet */
+#ifdef MNSTAT
+unsigned long mn_hist[MN_COUNT];
+__attribute__((destructor)) static void mn_dump(void)
+{
+    FILE *f = fopen(getenv("MNSTAT_OUT") ? getenv("MNSTAT_OUT") : "/dev/null", "w");
+    for (int i = 0; f && i < MN_COUNT; i++) if (mn_hist[i]) fprintf(f, "%lu %s\n", mn_hist[i], c674x_mn_name(i));
+    if (f) fclose(f);
+}
+#endif
 static int exec_insn(C674x *c, const C6xInsn *in, uint32_t next_pc)
 {
     int s = in->side;
+#ifdef MNSTAT
+    mn_hist[in->mn]++;
+#endif
 
     if (in->mn == MN_INVALID) {
         halt(c, in, "invalid instruction");
@@ -1878,6 +1890,9 @@ static void step(C674x *c)
     unsigned mask = 0, epf = 0;
     bool mem_ok;
 
+    if (c->sp.loading || c->sp.reloaded || !c->sp.active) {
+        c->sp.kvalid = 0;                       /* run_kernel()'s lists may change */
+    }
     if (c->npend) {
         commit(c, c->cycle);
     }
@@ -2362,6 +2377,66 @@ static void run_plain(C674x *c, uint64_t end)
     }
 }
 
+/*
+ * Kernel cycles of an SPLOOP (no fetch, no reload, every instruction of the
+ * stage loaded and inside its iterations): what step() does in that state,
+ * with the stage's instructions from a list built once per loop (buffer
+ * order, stores last, as step()'s two passes issue them). Returns as soon as
+ * anything else applies; step() takes over.
+ */
+static void run_kernel(C674x *c, uint64_t end)
+{
+    while (c->cycle < end) {
+        if (c->npend) {
+            commit(c, c->cycle);
+        }
+        if (c->ndfr | c->nbr | c->nop_left | c->idle | c->halted) {
+            return;
+        }
+        if (!c->sp.active || c->sp.fresh || c->sp.reloaded || c->sp.loading || c->sp.fetch) {
+            return;
+        }
+        int r = c->sp.kr, k = c->sp.k;
+        if (!((c->sp.kvalid >> r) & 1)) {
+            int n = 0, lo = INT16_MAX, hi = INT16_MIN;
+            for (int pass = 0; pass < 2; pass++) {
+                for (int j = 0; j < c->sp.nslot[r]; j++) {
+                    const C6xLoopInsn *e = &c->sp.buf[c->sp.slot[r][j]];
+                    if (e->insn.st != pass) {
+                        continue;
+                    }
+                    c->sp.kidx[r][n++] = c->sp.slot[r][j];
+                    lo = e->lc < lo ? e->lc : lo;
+                    hi = e->lc > hi ? e->lc : hi;
+                }
+            }
+            c->sp.kn[r] = n;
+            c->sp.kminlc[r] = n ? lo : 0;
+            c->sp.kmaxlc[r] = n ? hi : 0;
+            c->sp.kvalid |= 1u << r;
+        }
+        /* every instruction of the stage: k - lc in [1, started * ii) */
+        if (k - c->sp.kmaxlc[r] <= 0 || k - c->sp.kminlc[r] >= c->sp.started * c->sp.ii) {
+            return;
+        }
+        if (c->sp.creg) {
+            c->sp.cond[c->sp.k & 3] = cond_true(c, c->sp.creg, c->sp.z);
+        }
+        int n = c->sp.kn[r];
+        if (n) {
+            const uint8_t *idx = c->sp.kidx[r];
+            uint32_t pc = c->pc;
+            c->packets++;
+            for (int i = 0; i < n; i++) {
+                exec_one(c, &c->sp.buf[idx[i]].insn, pc);
+            }
+            c->insns += n;
+        }
+        sp_end_cycle(c);
+        c->cycle++;
+    }
+}
+
 uint64_t c674x_run(C674x *c, uint64_t cycles)
 {
     uint64_t start = c->cycle, end = c->cycle + cycles;
@@ -2383,6 +2458,15 @@ uint64_t c674x_run(C674x *c, uint64_t cycles)
                 continue;
             }
         }
+#ifndef NO_RUN_KERNEL
+        if (c->sp.active && !c->sp.loading && !c->sp.fetch && !c->nbp && !c->trace && !c->cache) {
+            uint64_t c0 = c->cycle;
+            run_kernel(c, end);
+            if (c->cycle != c0) {
+                continue;
+            }
+        }
+#endif
         step(c);
     }
     return c->cycle - start;
