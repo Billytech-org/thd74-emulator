@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: MIT -->
-<html lang="en">
+<html lang="en" data-radio="d74">
 <head>
 <meta charset="utf-8">
 <title>TH-D74 emulator</title>
@@ -24,8 +24,12 @@
   <input id="gain" type="range" min="0" max="1.5" step="0.05" value="0.8" title="Page volume">
   <span id="level" class="level" aria-hidden="true"></span>
   <button id="mic" class="tool" title="Transmit your microphone while PTT is held">Mic</button>
+  <span class="sep"></span>
+  <select id="theme" title="How the radio looks"></select>
+  <button id="theme-edit" class="tool" title="Choose your own colours">Colours</button>
   <span id="status" class="status">off</span>
 </header>
+<div id="theme-colors" class="theme-colors hidden" aria-label="Your own colours"></div>
 
 <main id="radio" class="radio" aria-label="Radio"></main>
 

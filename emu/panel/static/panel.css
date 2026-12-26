@@ -47,6 +47,11 @@ button { font: inherit; color: inherit; }
 .skin { --skin-w: 600px; position: relative; width: var(--skin-w);
         aspect-ratio: var(--art-w) / var(--art-h); user-select: none; -webkit-user-select: none; }
 .skin > .art { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.skin > .art > svg { width: 100%; height: 100%; display: block; }
+.theme-colors { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; padding: 8px 14px; font-size: 13px; color: var(--dim); }
+.theme-colors.hidden { display: none; }
+.theme-colors label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.theme-colors input { width: 30px; height: 24px; padding: 0; border: 1px solid var(--edge); border-radius: 5px; background: none; cursor: pointer; }
 .skin[data-art="missing"] { background: #121417; border-radius: 6%; }
 
 .lcd-frame { position: absolute; background: #000; }
