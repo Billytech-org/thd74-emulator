@@ -37,13 +37,14 @@ armed only if the code at both addresses is the V1.11 code. Frames with and with
 
 ## Page / engine contract (worker)
 
-Messages in: `{t:'load', image:ArrayBuffer, settings?:ArrayBuffer}`, `{t:'key', k, down}` (k: MODE MENU AB F MONI
+Messages in: `{t:'load', image:ArrayBuffer, settings?:ArrayBuffer, dsp?:bool}` (`dsp:true` runs the DSP
+simulator: sound, but slower, see below), `{t:'key', k, down}` (k: MODE MENU AB F MONI
 UP DOWN LEFT RIGHT ENT 0-9 STAR HASH MHZ MARK), `{t:'encoder', steps}`, `{t:'ptt', down}`, `{t:'power', down}`,
-`{t:'pause'}`, `{t:'resume'}`, `{t:'save'}`, `{t:'speed', max}`. Accepted but not acted on yet: `volume`, `rx`, `mic`
-(sound needs the DSP, next step).
+`{t:'pause'}`, `{t:'resume'}`, `{t:'save'}`, `{t:'speed', max}`. Accepted but not acted on yet: `volume`, `rx`, `mic`.
 
 Messages out: `{t:'ready'}`, `{t:'frame', w:240, h:180, rgb:Uint8Array(w*h*3)}` (sent when the picture changed),
-`{t:'stat', speed, vtime, idle, insns, frames, tx, off, dirty}` (twice a second; `speed` = virtual/wall time
+`{t:'audio', rate:48000, pcm:Int16Array}` (the speaker, behind the radio's volume and speaker gate; only with
+`dsp:true`), `{t:'stat', speed, vtime, idle, insns, frames, tx, off, dirty}` (twice a second; `speed` = virtual/wall time
 the engine could run at; `dirty` = the firmware wrote to its flash since the last stat), `{t:'saved', settings}`,
 `{t:'error', text}`.
 
@@ -63,4 +64,6 @@ Decisions of this version:
 * Chromium (headless, from `file://`, strict CSP with `'wasm-unsafe-eval'`): ready 4.8 s after the file is
   picked, real time kept, 6.4x headroom on the idle main screen. Main screen and MENU look as on QEMU (29 of 43,200
   pixels differ in a time-dependent status indicator).
-* Not measured yet: anything with the DSP (sound), menus under load.
+* With the DSP simulator (`dsp:true`) in Chromium: 0.28x real time paced, 0.57x flat out; the key beep arrives
+  (natively the DSP keeps up with virtual time at 7 % load, 0.55x real time overall). The DSP simulator is the
+  next thing to make faster; until then the DSP is off by default and the UI runs at real time.

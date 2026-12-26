@@ -14,7 +14,7 @@
 <script>
 'use strict';
 const st = document.getElementById('st'), cv = document.getElementById('lcd'), cx = cv.getContext('2d');
-let w = null; window.engineLog = []; window.engineStat = null; window.engineFrames = 0;
+let w = null; window.engineLog = []; window.engineStat = null; window.engineFrames = 0; window.engineAudio = { n: 0, peak: 0 };
 for (const k of ['MENU','ENT','UP','DOWN','LEFT','RIGHT','AB','F','MODE','MONI','1','2','3','4','5','6','7','8','9','0','STAR','HASH']) {
   const b = document.createElement('button'); b.textContent = k;
   b.onpointerdown = () => w && w.postMessage({ t: 'key', k, down: true });
@@ -33,6 +33,9 @@ document.getElementById('file').onchange = async e => {
       const img = cx.createImageData(d.w, d.h);
       for (let i = 0, j = 0; j < d.rgb.length; i += 4, j += 3) { img.data[i] = d.rgb[j]; img.data[i+1] = d.rgb[j+1]; img.data[i+2] = d.rgb[j+2]; img.data[i+3] = 255; }
       cx.putImageData(img, 0, 0); window.engineFrames++;
+    } else if (d.t === 'audio') {
+      const a = window.engineAudio; a.n += d.pcm.length;
+      for (const x of d.pcm) if (Math.abs(x) > a.peak) a.peak = Math.abs(x);
     } else if (d.t === 'stat') {
       window.engineStat = d;
       st.textContent = `${d.vtime.toFixed(1)} s virtual, ${d.speed.toFixed(2)}x real time, idle ${(100 * d.idle / Math.max(d.vtime, 1e-9)).toFixed(0)} %`;

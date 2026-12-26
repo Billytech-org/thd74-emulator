@@ -78,6 +78,11 @@ function tick() {
   const d = performance.now() - t0;
   if (ran && d > 0.2) speed = speed ? speed * 0.9 + (ran / d) * 0.1 : ran / d;
   sendFrame(false);
+  const na = E.e_audio_take();
+  if (na) {
+    const pcm = new Int16Array(E.memory.buffer, E.e_audio(), na).slice();
+    postMessage({ t: 'audio', rate: 48000, pcm }, [pcm.buffer]);
+  }
   if (now - statAt > 500) {
     statAt = now;
     postMessage({ t: 'stat', speed, vtime: E.e_virtual_us() / 1e6, idle: E.e_idle_us() / 1e6, insns: E.e_insns(),
@@ -105,7 +110,7 @@ onmessage = async ({ data: d }) => {
       const p = E.e_alloc(src.length);
       new Uint8Array(E.memory.buffer, p, src.length).set(src);
       E.e_set_rtc(Date.now() / 1000 - new Date().getTimezoneOffset() * 60);
-      const rc = E.e_load(p, src.length, d.machine === 'thd75' ? 1 : 0);
+      const rc = E.e_load(p, src.length, d.machine === 'thd75' ? 1 : 0, d.dsp ? 1 : 0);   // DSP (sound) only when asked: it costs speed
       if (rc) throw new Error('the image does not start (code ' + rc + ')');
       E.e_run(500000);                // 0.5 s, then hold the power key 2 s
       pressPowerFor(2000);

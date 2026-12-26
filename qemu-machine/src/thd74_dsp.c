@@ -733,13 +733,21 @@ static void aout_send_block(DspState *s)
 }
 
 /* DSP thread: one transmit word; a frame is written after the last serializer's last slot */
+#ifdef THD7X_LITE
+/* lite build: every complete audio frame (4 channels, s32) also goes to this hook when set */
+void (*thd74_dsp_lite_audio)(const int32_t *frame);
+#define LITE_AUDIO (thd74_dsp_lite_audio != NULL)
+#else
+#define LITE_AUDIO 0
+#endif
+
 static void sim_audio_out(void *opaque, int slot, int ser, uint32_t v)
 {
     DspState *s = opaque;
     C6xDsp *d = s->core;
     int i;
 
-    if ((!s->aout && !s->aout_stream) || slot > 1 || !d->mcasp.ntx) {
+    if ((!s->aout && !s->aout_stream && !LITE_AUDIO) || slot > 1 || !d->mcasp.ntx) {
         return;
     }
     i = ser == d->mcasp.tx_ser[0] ? 0 : 1;
@@ -760,9 +768,14 @@ static void sim_audio_out(void *opaque, int slot, int ser, uint32_t v)
                 }
                 s->aout_bn = 0;
             }
-        } else {
+        } else if (s->aout) {
             fwrite(s->aout_frame, sizeof(s->aout_frame), 1, s->aout);
         }
+#ifdef THD7X_LITE
+        if (thd74_dsp_lite_audio) {
+            thd74_dsp_lite_audio(s->aout_frame);
+        }
+#endif
         memset(s->aout_frame, 0, sizeof(s->aout_frame));
         s->aout_frames++;
     }

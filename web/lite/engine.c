@@ -10,6 +10,28 @@
 #define X(name) __attribute__((export_name(#name))) name
 
 void shim_input_key(int qcode, bool down);
+void thd74_dsp_lite_poll(void);
+extern void (*thd74_dsp_lite_audio)(const int32_t *frame);
+
+/* speaker channel (frame[0]) as s16 at 48 kHz, for the worker */
+#define AUD_N 48000
+static int16_t aud[AUD_N];
+static uint32_t aud_w, aud_r;
+static void lite_audio(const int32_t *frame)
+{
+    aud[aud_w % AUD_N] = frame[0] >> 16;
+    aud_w++;
+    if (aud_w - aud_r > AUD_N) aud_r = aud_w - AUD_N;      /* reader too slow: drop the oldest */
+}
+static int16_t aud_out[AUD_N];
+int16_t *X(e_audio)(void) { return aud_out; }
+/* move what is ready (at most AUD_N samples) to e_audio(); returns the count */
+int X(e_audio_take)(void)
+{
+    int n = 0;
+    while (aud_r != aud_w && n < AUD_N) aud_out[n++] = aud[aud_r++ % AUD_N];
+    return n;
+}
 static ArmCpu *cpu;
 static uint8_t *flash;
 static uint32_t flash_size;
@@ -33,10 +55,16 @@ char *X(e_str)(void) { return strbuf; }
 uint32_t X(e_strmax)(void) { return sizeof(strbuf); }
 
 /* flash image already copied to the buffer from e_alloc. machine: 0 = thd74. returns 0 ok */
-int X(e_load)(uint8_t *image, uint32_t size, int machine)
+int X(e_load)(uint8_t *image, uint32_t size, int machine, int dsp)
 {
     (void)machine;
     if (cpu) return -1;                                  /* one machine per instance */
+    if (dsp) {                                           /* the DSP simulator: sound, slower */
+        shim_global_set("thd74-dsp.sim=on");
+        shim_global_set("thd74-dsp.audio-out-gate=on");
+        shim_set_poll(thd74_dsp_lite_poll);
+        thd74_dsp_lite_audio = lite_audio;
+    }
     flash = image;
     flash_size = size;
     flash_blk = shim_drive_attach(IF_PFLASH, 0, flash, size, "flash");
