@@ -42,7 +42,12 @@ armed only if the code at both addresses is the V1.11 code. Frames with and with
 Messages in: `{t:'load', image:ArrayBuffer, settings?:ArrayBuffer, dsp?:bool}` (`dsp:true` runs the DSP
 simulator: sound, but slower, see below), `{t:'key', k, down}` (k: MODE MENU AB F MONI
 UP DOWN LEFT RIGHT ENT 0-9 STAR HASH MHZ MARK), `{t:'encoder', steps}`, `{t:'ptt', down}`, `{t:'power', down}`,
-`{t:'pause'}`, `{t:'resume'}`, `{t:'save'}`, `{t:'speed', max}`. Accepted but not acted on yet: `volume`, `rx`, `mic`.
+`{t:'pause'}`, `{t:'resume'}`, `{t:'save'}`, `{t:'speed', max}`, `{t:'volume', v}` (0..200, the knob's ADC channel 3 scaled to
+0..255), `{t:'rx', pcm}` and `{t:'mic', pcm}` (Int16Array, 48 kHz mono, only with `dsp:true`: into the DSP's McASP0 AXR0 slot 0,
+band A's FM detector output and the mic input while transmitting, as the desktop panel's mic; at most 2 s are queued; `rx`
+also opens band A's squelch, ADC ch6 = 0x20, while it plays and closes it 0.2 s after the last sample). The page backend
+offers `thd7xBackend.rx(pcm)`, forwards `/api/mic` (raw s16le) as `mic`, and reports the speaker level in
+`state().audio.level`.
 
 Messages out: `{t:'ready'}`, `{t:'frame', w:240, h:180, rgb:Uint8Array(w*h*3)}` (sent when the picture changed),
 `{t:'audio', rate:48000, pcm:Int16Array}` (the speaker, behind the radio's volume and speaker gate; only with
@@ -104,11 +109,18 @@ real time flat out.
 Sound (iteration 3): add `?sound=1` to the page address (or set localStorage `thd7x-sound` to `1`). The engine then runs
 the DSP simulator, and the worker gives it only the share of guest time the browser can afford (`e_set_dsp_share`, per
 mille; the rest is given up as the threaded QEMU build does when the DSP is behind). The radio keeps real time; the sound
-has gaps. `state.audio.rate` is the measured sample rate, which panel.js shows as "sound 0.38x". Measured (Chromium headless,
-this host, `web/tests/chromium_sound.py`): TH-D75 radio 0.956x real time, sound 0.38x, DSP share 41 %; TH-D74 0.953x,
-0.42x, 45 %. Natively: `THD7X_DSP_SHARE=500 web/lite/thd7x-lite ... -g thd74-dsp.sim=on`.
+has gaps. `state.audio.rate` is the measured sample rate, which panel.js shows as "sound 0.46x". While the DSP is behind,
+the worker runs its next slice at once (a MessageChannel message) instead of waiting for the 16 ms interval, so it can use
+its whole thread, and the share aims at 1.05x headroom. Measured (Chromium headless, this host, `web/tests/chromium_sound.py`,
+iteration 4): TH-D75 radio 1.00x real time, sound 0.46x, DSP share 46 %; TH-D74 1.00x, 0.48-0.49x, 49-50 % (iteration 3,
+before the scheduling change: 0.95x, 0.38x / 0.42x). The same test plays a 1 kHz tone with `rx`: speaker RMS 0 before,
+7447 (D75) / 9376 (D74) with it, 0 after. Natively: `THD7X_DSP_SHARE=500 web/lite/thd7x-lite ... -g thd74-dsp.sim=on`;
+`-A FILE[@SECS]` plays s16le 48 kHz into the audio input from SECS on, `-S FILE` writes the speaker (s16le).
 
 Why the DSP is slow: on a deterministic replay (`THD74_DSP_REC`, then `emu/build/c6x/dsprun -r`) of 4 s of idle FM the DSP
 is busy 7.2 % of its 288 MHz (20.7 M cycles/s); the simulator takes about 370 host instructions per simulated cycle, spread
 over the whole cycle model, which makes the DSP alone 0.85x real time natively and 0.53x in wasm (Node). A faster core
-(execute packets translated once into pre-resolved operations, pending writes in a ring by cycle) is the way to 1.0x.
+(execute packets translated once into pre-resolved operations) is the way to 1.0x. Iteration 4 measured that the pending-write
+queue is not the cost: it holds 1-4 writes most cycles, and two other layouts (a ring of slots by due cycle; one ring sorted
+by due) took 6-12 % MORE host instructions on the replay than the plain list, so both were dropped. With sound on, the
+native lite engine spends about 84 % of its time in the DSP and 12 % in the ARM.
