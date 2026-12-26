@@ -569,6 +569,9 @@ void qdev_prop_set_uint64(DeviceState *dev, const char *name, uint64_t value);
 void qdev_prop_set_int32(DeviceState *dev, const char *name, int32_t value);
 void qdev_prop_set_bit(DeviceState *dev, const char *name, bool value);
 void qdev_prop_set_string(DeviceState *dev, const char *name, const char *value);
+bool shim_global_set(const char *spec);      /* "TYPE.PROP=VALUE", before the machine is created */
+void shim_set_poll(void (*fn)(void));        /* called after every slice of CPU time */
+void shim_poll(void);
 
 /* ---------------------------------------------------------------- reset / runstate */
 typedef void QEMUResetHandler(void *opaque);

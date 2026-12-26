@@ -10,6 +10,7 @@
 
 void shim_memory_dump(FILE *fp);
 void shim_input_key(int qcode, bool down);
+void thd74_dsp_lite_poll(void);
 
 static void serial_out(void *opaque, const uint8_t *buf, int len)
 {
@@ -93,6 +94,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-P")) power = 0;
         else if (!strcmp(argv[i], "-I")) idle = 0;
         else if (!strcmp(argv[i], "-c") && i + 1 < argc) card = argv[++i];
+        else if (!strcmp(argv[i], "-g") && i + 1 < argc) { if (!shim_global_set(argv[++i])) fprintf(stderr, "bad -g %s\n", argv[i]); }
         else if (!strcmp(argv[i], "-v")) qemu_loglevel = LOG_UNIMP | LOG_GUEST_ERROR;
         else flash = argv[i];
     }
@@ -120,6 +122,7 @@ int main(int argc, char **argv)
     for (int i = 0; i < 3; i++) shim_serial[i] = shim_chardev_host("serial", serial_out, (void *)(intptr_t)i);
     shim_rtc_base = time(NULL);
 
+    shim_set_poll(thd74_dsp_lite_poll);
     MachineState *ms = shim_machine_create(mach);
     if (!ms) { fprintf(stderr, "unknown machine %s\n", mach); return 1; }
     if (dump) shim_memory_dump(stderr);
@@ -165,6 +168,7 @@ int main(int argc, char **argv)
             int64_t to = MIN(dl, end);
             if (to > shim_virtual_ns) { idle_ns += to - shim_virtual_ns; shim_virtual_ns = to; }
         }
+        shim_poll();
         shim_run_timers();
         if (shim_reset_requested == 1) { fprintf(stderr, "system reset at %.3f s\n", shim_virtual_ns * 1e-9); shim_system_reset(); }
         else if (shim_reset_requested == 2) break;

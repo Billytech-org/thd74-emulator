@@ -78,6 +78,7 @@ double X(e_run)(double us)
             idle_ns += dl - shim_virtual_ns;
             shim_virtual_ns = dl;
         }
+        shim_poll();
         shim_run_timers();
         if (shim_reset_requested == 1) shim_system_reset();
         else if (shim_reset_requested == 2) break;

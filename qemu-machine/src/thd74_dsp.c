@@ -972,6 +972,221 @@ static void sim_report(DspState *s, int64_t now)
     }
 }
 
+/*
+ * One step of the DSP simulation: take the ARM's requests, then run the DSP up to the guest's
+ * time (at most SIM_CHUNK cycles). Returns what the caller should do next: SIM_IDLE (held in
+ * reset: wait for a request), SIM_AHEAD (caught up with the guest: wait a little), SIM_RAN.
+ */
+typedef enum { SIM_RAN, SIM_IDLE, SIM_AHEAD } SimStep;
+
+static SimStep sim_step(DspState *s, bool *run)
+{
+    int req = qatomic_xchg(&s->sim_req, 0);
+    uint32_t in;
+    int64_t now;
+    uint64_t target;
+    C674x *c = &s->core->cpu;
+
+    if (req == 1) {                         /* reset released */
+        uint32_t entry = qatomic_read(&s->sim_entry);
+        if (s->ov_img) {
+            const char *err;
+            int nseg = c6x_dsp_overlay(s->core, s->ov_img, s->ov_len, NULL, 0, &err);
+            if (nseg < 0) {
+                error_report("thd74-dsp: overlay %s: %s; running without it", s->overlay, err);
+            } else {
+                info_report("thd74-dsp: overlay %s: %d sections loaded", s->overlay, nseg);
+            }
+        }
+        c6x_dsp_reset(s->core, entry);
+        qatomic_set(&s->sim_inbox, 0);
+        if (s->rec) {
+            rec_reset(s, entry);
+        }
+        /* keep the cycle count running: DSP time 0 is now minus it */
+        s->sim_t0 = now_ns() - muldiv64(c->cycle, NANOSECONDS_PER_SECOND, DSP_HZ);
+        s->sim_lag_ns = 0;
+        s->rep_cycle = c->cycle;
+        s->rep_idle = c->idle_cycles;
+        s->rep_ints = c->ints_taken;
+        if (c->cache && s->rep_cache) {
+            *s->rep_cache = *c->cache;
+        }
+        *run = true;
+    } else if (req == 2) {                  /* held in reset */
+        *run = false;
+        if (s->rec) {
+            rec_head(s, 'H');
+        }
+    }
+    if (!*run) {
+        return SIM_IDLE;
+    }
+    if (qatomic_xchg(&s->aout_req, 0)) {
+        g_autofree char *path = NULL;
+
+        WITH_QEMU_LOCK_GUARD(&s->sim_lock) {
+            path = g_strdup(s->aout_path);
+        }
+        if (s->aout) {
+            fclose(s->aout);
+            s->aout = NULL;
+        }
+        if (s->aout_stream) {
+            close(s->aout_fd);
+            s->aout_stream = s->aout_sock = false;
+        }
+        s->aout_bn = s->aout_pend = 0;
+        if (path) {
+            struct stat st;
+            int fd = stream_tcp_open(path, 0);
+
+            if (fd >= 0) {
+                /* live stream over TCP (emu/panel; the way on Windows) */
+                s->aout_fd = fd;
+                s->aout_stream = s->aout_sock = true;
+            } else if (fd == -2) {
+                error_report("thd74-dsp: audio-out %s: cannot connect", path);
+            } else if (stat(path, &st) == 0 && THD74_IS_FIFO(st.st_mode)) {
+                /* live stream (emu/panel): needs a reader already, never blocks */
+                s->aout_fd = open(path, O_WRONLY | O_NONBLOCK);
+                s->aout_stream = s->aout_fd >= 0;
+            } else {
+                s->aout = fopen(path, "wb");
+            }
+        }
+        s->aout_frames = s->aout_dropped = 0;
+        if (s->rec) {
+            rec_head(s, 'O');
+            fputc(s->aout != NULL || s->aout_stream, s->rec);
+        }
+        BQL_LOCK_GUARD();
+        thd74_debug("dsp", "audio-out %s: %s (transmit serializers AXR%d, AXR%d)",
+                    path ? path : "-",
+                    s->aout_stream ? "streaming" : s->aout ? "recording" : "stopped",
+                    s->core->mcasp.ntx ? s->core->mcasp.tx_ser[0] : -1,
+                    s->core->mcasp.ntx > 1 ? s->core->mcasp.tx_ser[1] : -1);
+    }
+    if (qatomic_xchg(&s->ain_req, 0)) {
+        g_autofree char *path = NULL;
+        gchar *data = NULL;
+        gsize len = 0;
+
+        WITH_QEMU_LOCK_GUARD(&s->sim_lock) {
+            path = g_strdup(s->ain_path);
+        }
+        g_free(s->ain);
+        s->ain = NULL;
+        if (s->ain_stream) {
+            close(s->ain_fd);
+            s->ain_stream = s->ain_sock = false;
+        }
+        s->ain_bn = s->ain_bp = 0;
+        s->ain_idle = 0;
+        struct stat st;
+        /* ~85 ms at 48 kHz s16: a live mic must not queue up latency in the socket */
+        int fd = path ? stream_tcp_open(path, 8192) : -1;
+        if (fd >= 0) {
+            s->ain_fd = fd;
+            s->ain_stream = s->ain_sock = true;
+        } else if (fd == -2) {
+            error_report("thd74-dsp: audio-in %s: cannot connect", path);
+        } else if (path && stat(path, &st) == 0 && THD74_IS_FIFO(st.st_mode)) {
+            /* live stream (emu/panel microphone): read as it arrives, silence when empty */
+            s->ain_fd = open(path, O_RDONLY | O_NONBLOCK);
+            s->ain_stream = s->ain_fd >= 0;
+        } else if (path && g_file_get_contents(path, &data, &len, NULL)) {
+            s->ain = (int16_t *)data;
+            s->ain_n = len / 2;
+            s->ain_pos = 0;
+        }
+        if (s->rec) {
+            rec_head(s, 'A');
+            fputc(s->ain != NULL || s->ain_stream, s->rec);
+            fputc(s->ain_ser, s->rec);
+            fputc(s->ain_slot, s->rec);
+            fputc(s->ain_shift, s->rec);
+        }
+        BQL_LOCK_GUARD();
+        thd74_debug("dsp", "audio-in %s: %s%zu samples into AXR%u slot %u", path ? path : "-",
+                    s->ain_stream ? "live stream, " : "",
+                    s->ain ? s->ain_n : 0, s->ain_ser, s->ain_slot);
+    }
+    if (qatomic_xchg(&s->watch_req, 0)) {
+        WITH_QEMU_LOCK_GUARD(&s->sim_lock) {
+            c->watch_lo = s->watch_new[0];
+            c->watch_hi = s->watch_new[0] + s->watch_new[1];
+            s->watch_pc_lo = s->watch_new[2];
+            s->watch_pc_len = s->watch_new[3];
+        }
+        c->hook_opaque = s;
+        c->watch = c->watch_hi > c->watch_lo ? sim_watch : NULL;
+        s->watch_n = 0;
+    }
+    if (qatomic_xchg(&s->probe_req, 0)) {
+        WITH_QEMU_LOCK_GUARD(&s->sim_lock) {
+            c->bp[0] = s->probe_new[0];
+            s->probe_left = s->probe_new[1];
+            s->probe_addr = s->probe_new[2];
+        }
+        c->nbp = s->probe_left ? 1 : 0;
+    }
+    req = qatomic_xchg(&s->prof_req, 0);
+    if (req) {
+        c6x_dsp_profile(s->core, req == 1 ? 997 : 0);
+    }
+    in = qatomic_xchg(&s->sim_inbox, 0);
+    if (in && s->rec) {
+        rec_head(s, 'E');
+        fwrite(&in, 4, 1, s->rec);
+    }
+    if (in & INBOX_CHIPINT2) {
+        c6x_dsp_event(s->core, C6X_DSP_EVT_CHIPINT2);
+    }
+    if (in & INBOX_CHIPINT3) {
+        c6x_dsp_event(s->core, C6X_DSP_EVT_CHIPINT3);
+    }
+    if (in & INBOX_NMI) {
+        c674x_set_irq(c, 1, 1);
+    }
+    now = now_ns();
+    target = muldiv64(MAX(now - s->sim_t0, 0), DSP_HZ, NANOSECONDS_PER_SECOND);
+    if (target <= c->cycle) {
+        return SIM_AHEAD;                   /* ahead of the guest: wait */
+    }
+    if (target - c->cycle > muldiv64(SIM_LAG_NS, DSP_HZ, NANOSECONDS_PER_SECOND)) {
+        uint64_t give = target - c->cycle - muldiv64(SIM_LAG_NS / 2, DSP_HZ,
+                                                     NANOSECONDS_PER_SECOND);
+        int64_t ns = muldiv64(give, NANOSECONDS_PER_SECOND, DSP_HZ);
+        s->sim_t0 += ns;                     /* slower than real time */
+        s->sim_lag_ns += ns;
+        target -= give;
+    }
+    if (s->rec) {
+        rec_mem(s);
+    }
+    c6x_dsp_run(s->core, MIN(target - c->cycle, SIM_CHUNK));
+    if (c->bp_hit) {
+        sim_probe_hit(s);
+        c->bp_hit = false;
+        c->bp_skip = true;                  /* step over it next time */
+        if (--s->probe_left == 0) {
+            c->nbp = 0;
+        }
+    }
+    if (c->halted) {
+        BQL_LOCK_GUARD();
+        error_report("thd74-dsp: DSP stopped at 0x%08x after %" PRIu64 " cycles: %s",
+                     c->pc, c->cycle, c->halt_reason);
+        *run = false;
+        return SIM_RAN;
+    }
+    if (c->cycle - s->rep_cycle >= DSP_HZ) {
+        sim_report(s, now);
+    }
+    return SIM_RAN;
+}
+
 static void *sim_thread(void *opaque)
 {
     DspState *s = opaque;
@@ -979,214 +1194,33 @@ static void *sim_thread(void *opaque)
 
     rcu_register_thread();
     for (;;) {
-        int req = qatomic_xchg(&s->sim_req, 0);
-        uint32_t in;
-        int64_t now;
-        uint64_t target;
-        C674x *c = &s->core->cpu;
-
-        if (req == 1) {                         /* reset released */
-            uint32_t entry = qatomic_read(&s->sim_entry);
-            if (s->ov_img) {
-                const char *err;
-                int nseg = c6x_dsp_overlay(s->core, s->ov_img, s->ov_len, NULL, 0, &err);
-                if (nseg < 0) {
-                    error_report("thd74-dsp: overlay %s: %s; running without it", s->overlay, err);
-                } else {
-                    info_report("thd74-dsp: overlay %s: %d sections loaded", s->overlay, nseg);
-                }
-            }
-            c6x_dsp_reset(s->core, entry);
-            qatomic_set(&s->sim_inbox, 0);
-            if (s->rec) {
-                rec_reset(s, entry);
-            }
-            /* keep the cycle count running: DSP time 0 is now minus it */
-            s->sim_t0 = now_ns() - muldiv64(c->cycle, NANOSECONDS_PER_SECOND, DSP_HZ);
-            s->sim_lag_ns = 0;
-            s->rep_cycle = c->cycle;
-            s->rep_idle = c->idle_cycles;
-            s->rep_ints = c->ints_taken;
-            if (c->cache && s->rep_cache) {
-                *s->rep_cache = *c->cache;
-            }
-            run = true;
-        } else if (req == 2) {                  /* held in reset */
-            run = false;
-            if (s->rec) {
-                rec_head(s, 'H');
-            }
-        }
-        if (!run) {
+        switch (sim_step(s, &run)) {
+        case SIM_IDLE:
             qemu_sem_wait(&s->sim_sem);
-            continue;
-        }
-        if (qatomic_xchg(&s->aout_req, 0)) {
-            g_autofree char *path = NULL;
-
-            WITH_QEMU_LOCK_GUARD(&s->sim_lock) {
-                path = g_strdup(s->aout_path);
-            }
-            if (s->aout) {
-                fclose(s->aout);
-                s->aout = NULL;
-            }
-            if (s->aout_stream) {
-                close(s->aout_fd);
-                s->aout_stream = s->aout_sock = false;
-            }
-            s->aout_bn = s->aout_pend = 0;
-            if (path) {
-                struct stat st;
-                int fd = stream_tcp_open(path, 0);
-
-                if (fd >= 0) {
-                    /* live stream over TCP (emu/panel; the way on Windows) */
-                    s->aout_fd = fd;
-                    s->aout_stream = s->aout_sock = true;
-                } else if (fd == -2) {
-                    error_report("thd74-dsp: audio-out %s: cannot connect", path);
-                } else if (stat(path, &st) == 0 && THD74_IS_FIFO(st.st_mode)) {
-                    /* live stream (emu/panel): needs a reader already, never blocks */
-                    s->aout_fd = open(path, O_WRONLY | O_NONBLOCK);
-                    s->aout_stream = s->aout_fd >= 0;
-                } else {
-                    s->aout = fopen(path, "wb");
-                }
-            }
-            s->aout_frames = s->aout_dropped = 0;
-            if (s->rec) {
-                rec_head(s, 'O');
-                fputc(s->aout != NULL || s->aout_stream, s->rec);
-            }
-            BQL_LOCK_GUARD();
-            thd74_debug("dsp", "audio-out %s: %s (transmit serializers AXR%d, AXR%d)",
-                        path ? path : "-",
-                        s->aout_stream ? "streaming" : s->aout ? "recording" : "stopped",
-                        s->core->mcasp.ntx ? s->core->mcasp.tx_ser[0] : -1,
-                        s->core->mcasp.ntx > 1 ? s->core->mcasp.tx_ser[1] : -1);
-        }
-        if (qatomic_xchg(&s->ain_req, 0)) {
-            g_autofree char *path = NULL;
-            gchar *data = NULL;
-            gsize len = 0;
-
-            WITH_QEMU_LOCK_GUARD(&s->sim_lock) {
-                path = g_strdup(s->ain_path);
-            }
-            g_free(s->ain);
-            s->ain = NULL;
-            if (s->ain_stream) {
-                close(s->ain_fd);
-                s->ain_stream = s->ain_sock = false;
-            }
-            s->ain_bn = s->ain_bp = 0;
-            s->ain_idle = 0;
-            struct stat st;
-            /* ~85 ms at 48 kHz s16: a live mic must not queue up latency in the socket */
-            int fd = path ? stream_tcp_open(path, 8192) : -1;
-            if (fd >= 0) {
-                s->ain_fd = fd;
-                s->ain_stream = s->ain_sock = true;
-            } else if (fd == -2) {
-                error_report("thd74-dsp: audio-in %s: cannot connect", path);
-            } else if (path && stat(path, &st) == 0 && THD74_IS_FIFO(st.st_mode)) {
-                /* live stream (emu/panel microphone): read as it arrives, silence when empty */
-                s->ain_fd = open(path, O_RDONLY | O_NONBLOCK);
-                s->ain_stream = s->ain_fd >= 0;
-            } else if (path && g_file_get_contents(path, &data, &len, NULL)) {
-                s->ain = (int16_t *)data;
-                s->ain_n = len / 2;
-                s->ain_pos = 0;
-            }
-            if (s->rec) {
-                rec_head(s, 'A');
-                fputc(s->ain != NULL || s->ain_stream, s->rec);
-                fputc(s->ain_ser, s->rec);
-                fputc(s->ain_slot, s->rec);
-                fputc(s->ain_shift, s->rec);
-            }
-            BQL_LOCK_GUARD();
-            thd74_debug("dsp", "audio-in %s: %s%zu samples into AXR%u slot %u", path ? path : "-",
-                        s->ain_stream ? "live stream, " : "",
-                        s->ain ? s->ain_n : 0, s->ain_ser, s->ain_slot);
-        }
-        if (qatomic_xchg(&s->watch_req, 0)) {
-            WITH_QEMU_LOCK_GUARD(&s->sim_lock) {
-                c->watch_lo = s->watch_new[0];
-                c->watch_hi = s->watch_new[0] + s->watch_new[1];
-                s->watch_pc_lo = s->watch_new[2];
-                s->watch_pc_len = s->watch_new[3];
-            }
-            c->hook_opaque = s;
-            c->watch = c->watch_hi > c->watch_lo ? sim_watch : NULL;
-            s->watch_n = 0;
-        }
-        if (qatomic_xchg(&s->probe_req, 0)) {
-            WITH_QEMU_LOCK_GUARD(&s->sim_lock) {
-                c->bp[0] = s->probe_new[0];
-                s->probe_left = s->probe_new[1];
-                s->probe_addr = s->probe_new[2];
-            }
-            c->nbp = s->probe_left ? 1 : 0;
-        }
-        req = qatomic_xchg(&s->prof_req, 0);
-        if (req) {
-            c6x_dsp_profile(s->core, req == 1 ? 997 : 0);
-        }
-        in = qatomic_xchg(&s->sim_inbox, 0);
-        if (in && s->rec) {
-            rec_head(s, 'E');
-            fwrite(&in, 4, 1, s->rec);
-        }
-        if (in & INBOX_CHIPINT2) {
-            c6x_dsp_event(s->core, C6X_DSP_EVT_CHIPINT2);
-        }
-        if (in & INBOX_CHIPINT3) {
-            c6x_dsp_event(s->core, C6X_DSP_EVT_CHIPINT3);
-        }
-        if (in & INBOX_NMI) {
-            c674x_set_irq(c, 1, 1);
-        }
-        now = now_ns();
-        target = muldiv64(MAX(now - s->sim_t0, 0), DSP_HZ, NANOSECONDS_PER_SECOND);
-        if (target <= c->cycle) {
-            qemu_sem_timedwait(&s->sim_sem, 1);  /* ahead of the guest: wait */
-            continue;
-        }
-        if (target - c->cycle > muldiv64(SIM_LAG_NS, DSP_HZ, NANOSECONDS_PER_SECOND)) {
-            uint64_t give = target - c->cycle - muldiv64(SIM_LAG_NS / 2, DSP_HZ,
-                                                         NANOSECONDS_PER_SECOND);
-            int64_t ns = muldiv64(give, NANOSECONDS_PER_SECOND, DSP_HZ);
-            s->sim_t0 += ns;                     /* slower than real time */
-            s->sim_lag_ns += ns;
-            target -= give;
-        }
-        if (s->rec) {
-            rec_mem(s);
-        }
-        c6x_dsp_run(s->core, MIN(target - c->cycle, SIM_CHUNK));
-        if (c->bp_hit) {
-            sim_probe_hit(s);
-            c->bp_hit = false;
-            c->bp_skip = true;                  /* step over it next time */
-            if (--s->probe_left == 0) {
-                c->nbp = 0;
-            }
-        }
-        if (c->halted) {
-            BQL_LOCK_GUARD();
-            error_report("thd74-dsp: DSP stopped at 0x%08x after %" PRIu64 " cycles: %s",
-                         c->pc, c->cycle, c->halt_reason);
-            run = false;
-            continue;
-        }
-        if (c->cycle - s->rep_cycle >= DSP_HZ) {
-            sim_report(s, now);
+            break;
+        case SIM_AHEAD:
+            qemu_sem_timedwait(&s->sim_sem, 1);
+            break;
+        default:
+            break;
         }
     }
     return NULL;
 }
+
+#ifdef THD7X_LITE
+/* Single-threaded lite build: no DSP thread; the machine loop calls this after each slice of ARM time. */
+static DspState *lite_dsp;
+static bool lite_dsp_run;
+
+void thd74_dsp_lite_poll(void)
+{
+    if (lite_dsp) {
+        while (sim_step(lite_dsp, &lite_dsp_run) == SIM_RAN) {
+        }
+    }
+}
+#endif
 
 /* reset released (BQL held): set the core up once, then let the thread reset it */
 static void sim_start(DspState *s)
@@ -1232,7 +1266,11 @@ static void sim_start(DspState *s)
         }
         qemu_sem_init(&s->sim_sem, 0);
         qemu_mutex_init(&s->sim_lock);
+#ifdef THD7X_LITE
+        lite_dsp = s;
+#else
         qemu_thread_create(&s->sim_thr, "thd74-dsp", sim_thread, s, QEMU_THREAD_DETACHED);
+#endif
     }
     if (!entry) {
         entry = THD74_DSPL2_BASE;

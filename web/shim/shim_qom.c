@@ -462,12 +462,38 @@ void device_class_set_parent_realize(DeviceClass *dc, DeviceRealize r, DeviceRea
     dc->realize = r;
 }
 
+/* -global TYPE.PROP=VALUE: applied to every new device of TYPE (or a subtype), as QEMU does */
+typedef struct Global { char *type, *prop, *value; struct Global *next; } Global;
+static Global *globals;
+bool shim_global_set(const char *spec)
+{
+    const char *dot = strchr(spec, '.'), *eq = dot ? strchr(dot, '=') : NULL;
+    Global *g;
+    if (!dot || !eq) return false;
+    g = g_new0(Global, 1);
+    g->type = g_strndup(spec, dot - spec);
+    g->prop = g_strndup(dot + 1, eq - dot - 1);
+    g->value = g_strdup(eq + 1);
+    g->next = globals;
+    globals = g;
+    return true;
+}
+
 static DeviceState **all_devices;
 static int n_devices, cap_devices;
 
 DeviceState *qdev_new(const char *name)
 {
     DeviceState *d = (DeviceState *)object_new(name);
+    for (Global *g = globals; g; g = g->next) {
+        if (object_dynamic_cast_ok(OBJECT(d), g->type)) {
+            Error *e = NULL;
+            if (!object_property_set_str(OBJECT(d), g->prop, g->value, &e)) {
+                warn_report("-global %s.%s: %s", g->type, g->prop, e ? e->msg : "failed");
+                error_free(e);
+            }
+        }
+    }
     if (n_devices == cap_devices) {
         cap_devices = cap_devices ? cap_devices * 2 : 64;
         all_devices = g_renew(DeviceState *, all_devices, cap_devices);

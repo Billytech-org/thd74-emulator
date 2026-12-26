@@ -118,6 +118,12 @@ void qemu_get_timedate(struct tm *tm, time_t offset)
 }
 time_t qemu_timedate_diff(struct tm *tm) { return mktimegm(tm) - now_secs(); }
 
+/* ---------------------------------------------------------------- pollers (the lite build's "threads") */
+static void (*pollers[8])(void);
+static int n_pollers;
+void shim_set_poll(void (*fn)(void)) { if (n_pollers < 8) pollers[n_pollers++] = fn; }
+void shim_poll(void) { for (int i = 0; i < n_pollers; i++) pollers[i](); }
+
 /* ---------------------------------------------------------------- threads */
 void qemu_thread_create(QemuThread *t, const char *name, void *(*fn)(void *), void *arg, int mode)
 {
