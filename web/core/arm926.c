@@ -12,6 +12,7 @@
 #define CPSR_C (1u << 29)
 #define CPSR_V (1u << 28)
 #define CPSR_Q (1u << 27)
+#define CPSR_A (1u << 8)
 #define CPSR_I (1u << 7)
 #define CPSR_F (1u << 6)
 #define CPSR_T (1u << 5)
@@ -237,9 +238,11 @@ static inline uint32_t fcse(ArmCpu *c, uint32_t va)
     return va < 0x02000000u ? va | c->fcse : va;
 }
 
-static int align_fault(ArmCpu *c, uint32_t va, int size)
+/* QEMU semantics: plain accesses may be unaligned unless SCTLR.A is set or the MMU is off
+ * (memory is Device then); LDM/STM/SWP/LDRD/STRD always need alignment (force=1). */
+static int align_fault_f(ArmCpu *c, uint32_t va, int size, int force)
 {
-    if ((c->sctlr & 2) && (va & (size - 1))) {
+    if ((va & (size - 1)) && (force || (c->sctlr & 2) || !(c->sctlr & 1))) {
         c->exc = 1;
         c->dfsr = 0x1;
         c->far = va;
@@ -247,6 +250,7 @@ static int align_fault(ArmCpu *c, uint32_t va, int size)
     }
     return 0;
 }
+#define align_fault(c, va, size) align_fault_f(c, va, size, 0)
 
 static uint32_t rd(ArmCpu *c, uint32_t va, int size, int user)
 {
@@ -255,9 +259,11 @@ static uint32_t rd(ArmCpu *c, uint32_t va, int size, int user)
     va = fcse(c, va);
     if (align_fault(c, va, size))
         return 0;
-    if ((va & 0xfff) + size > 0x1000) {      /* page-crossing halfword: byte-wise */
-        v = rd(c, va, 1, user);
-        return c->exc ? 0 : v | (rd(c, va + 1, 1, user) << 8);
+    if ((va & 0xfff) + size > 0x1000) {      /* page-crossing: byte-wise */
+        int i;
+        for (v = 0, i = 0; i < size && !c->exc; i++)
+            v |= rd(c, va + i, 1, user) << (8 * i);
+        return c->exc ? 0 : v;
     }
     e = tlb_get(c, va, 0, user, &tmp);
     if (!e)
@@ -278,8 +284,9 @@ static void wr(ArmCpu *c, uint32_t va, uint32_t v, int size, int user)
     if (align_fault(c, va, size))
         return;
     if ((va & 0xfff) + size > 0x1000) {
-        wr(c, va, v & 0xff, 1, user);
-        if (!c->exc) wr(c, va + 1, (v >> 8) & 0xff, 1, user);
+        int i;
+        for (i = 0; i < size && !c->exc; i++)
+            wr(c, va + i, (v >> (8 * i)) & 0xff, 1, user);
         return;
     }
     e = tlb_get(c, va, 1, user, &tmp);
@@ -295,12 +302,9 @@ static void wr(ArmCpu *c, uint32_t va, uint32_t v, int size, int user)
     c->bus.write(c->bus.opaque, e->pa | (va & 0xfff), v, size);
 }
 
-static inline uint32_t ld32(ArmCpu *c, uint32_t a, int u)
-{
-    uint32_t v = rd(c, a & ~3u, 4, u);
-    return ror32(v, (a & 3) * 8);     /* ARMv5 unaligned LDR rotates */
-}
-static inline void st32(ArmCpu *c, uint32_t a, uint32_t v, int u) { wr(c, a & ~3u, v, 4, u); }
+/* QEMU does not rotate unaligned LDR on v5: a plain unaligned access (or an alignment fault) */
+static inline uint32_t ld32(ArmCpu *c, uint32_t a, int u) { return rd(c, a, 4, u); }
+static inline void st32(ArmCpu *c, uint32_t a, uint32_t v, int u) { wr(c, a, v, 4, u); }
 
 /* instruction fetch; returns 0 on prefetch abort */
 static int fetch(ArmCpu *c, uint32_t pc, uint32_t *insn, int size)
@@ -336,10 +340,12 @@ static int fetch(ArmCpu *c, uint32_t pc, uint32_t *insn, int size)
 
 /* ---------------------------------------------------------------- exceptions */
 
+/* mask bits as QEMU: UND/SVC set I; aborts and IRQ set A|I; FIQ A|I|F */
 static void take_exception(ArmCpu *c, uint32_t mode, uint32_t off, uint32_t lr, int fiq)
 {
     uint32_t old = c->cpsr;
-    uint32_t n = (old & ~(0x1fu | CPSR_T)) | mode | CPSR_I | (fiq ? CPSR_F : 0);
+    uint32_t n = (old & ~(0x1fu | CPSR_T)) | mode | CPSR_I | (fiq ? CPSR_F : 0)
+                 | ((mode == ARM_MODE_UND || mode == ARM_MODE_SVC) ? 0 : CPSR_A);
     cpsr_write(c, n);
     c->spsr = old;
     c->r[14] = lr;
@@ -626,7 +632,7 @@ static void msr(ArmCpu *c, uint32_t insn, uint32_t v)
     if (insn & (1 << 17)) mask |= 0x0000ff00u;
     if (insn & (1 << 18)) mask |= 0x00ff0000u;
     if (insn & (1 << 19)) mask |= 0xff000000u;
-    mask &= 0xf80000ffu;
+    mask &= 0xf80001ffu;
     if (insn & (1 << 22)) {
         if (bank_of(c->cpsr) != 0)
             c->spsr = (c->spsr & ~mask) | (v & mask);
@@ -650,10 +656,12 @@ static void ldm_stm(ArmCpu *c, uint32_t insn, int thumb_list)
     if (!n) { undef(c, insn); return; }
     if (u) { addr = base + (p ? 4 : 0); wb = base + 4 * n; }
     else { addr = base - 4 * n + (p ? 0 : 4); wb = base - 4 * n; }
+    if (align_fault_f(c, addr, 4, 1))
+        return;
     if (l) {
         int k = 0;
         for (i = 0; i < 16; i++) if (list & (1u << i)) {
-            vals[i] = rd(c, (addr + 4 * k) & ~3u, 4, is_user(c));
+            vals[i] = rd(c, (addr + 4 * k), 4, is_user(c));
             if (c->exc) return;
             k++;
         }
@@ -673,7 +681,7 @@ static void ldm_stm(ArmCpu *c, uint32_t insn, int thumb_list)
         int k = 0;
         for (i = 0; i < 16; i++) if (list & (1u << i)) {
             uint32_t v = i == 15 ? g_pc + 8 : (user ? user_reg(c, i) : c->r[i]);
-            wr(c, (addr + 4 * k) & ~3u, v, 4, is_user(c));
+            wr(c, (addr + 4 * k), v, 4, is_user(c));
             if (c->exc) return;
             k++;
         }
@@ -730,6 +738,7 @@ static void exec_arm(ArmCpu *c, uint32_t insn)
                         v = rd(c, a, 1, is_user(c)); if (c->exc) return;
                         wr(c, a, c->r[rm] & 0xff, 1, is_user(c)); if (c->exc) return;
                     } else {
+                        if (align_fault_f(c, a, 4, 1)) return;
                         v = ld32(c, a, is_user(c)); if (c->exc) return;
                         st32(c, a, c->r[rm], is_user(c)); if (c->exc) return;
                     }
@@ -761,15 +770,17 @@ static void exec_arm(ArmCpu *c, uint32_t insn)
                     if (wback) c->r[rn] = wbv;
                 } else if (sh == 2) {                               /* LDRD */
                     if (rdn & 1) { undef(c, insn); return; }
-                    v = rd(c, a & ~3u, 4, is_user(c)); if (c->exc) return;
-                    v2 = rd(c, (a + 4) & ~3u, 4, is_user(c)); if (c->exc) return;
+                    if (align_fault_f(c, a, 4, 1)) return;
+                    v = rd(c, a, 4, is_user(c)); if (c->exc) return;
+                    v2 = rd(c, a + 4, 4, is_user(c)); if (c->exc) return;
                     if (wback) c->r[rn] = wbv;
                     c->r[rdn] = v;
                     setr_load(c, rdn + 1, v2);
                 } else {                                            /* STRD */
                     if (rdn & 1) { undef(c, insn); return; }
-                    wr(c, a & ~3u, c->r[rdn], 4, is_user(c)); if (c->exc) return;
-                    wr(c, (a + 4) & ~3u, rdn + 1 == 15 ? g_pc + 8 : c->r[rdn + 1], 4, is_user(c)); if (c->exc) return;
+                    if (align_fault_f(c, a, 4, 1)) return;
+                    wr(c, a, c->r[rdn], 4, is_user(c)); if (c->exc) return;
+                    wr(c, a + 4, rdn + 1 == 15 ? g_pc + 8 : c->r[rdn + 1], 4, is_user(c)); if (c->exc) return;
                     if (wback) c->r[rn] = wbv;
                 }
                 return;
@@ -1103,7 +1114,7 @@ void arm_reset(ArmCpu *c)
     memset(c->bank_spsr, 0, sizeof(c->bank_spsr));
     memset(c->usr_r8_12, 0, sizeof(c->usr_r8_12));
     memset(c->fiq_r8_12, 0, sizeof(c->fiq_r8_12));
-    c->cpsr = ARM_MODE_SVC | CPSR_I | CPSR_F;
+    c->cpsr = ARM_MODE_SVC | CPSR_A | CPSR_I | CPSR_F | CPSR_Z;   /* as QEMU */
     c->spsr = 0;
     c->sctlr = ARM_RESET_SCTLR;
     c->ttbr = c->dacr = c->dfsr = c->ifsr = c->far = c->fcse = c->contextid = 0;

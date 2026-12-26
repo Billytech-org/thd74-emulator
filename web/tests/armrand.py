@@ -28,6 +28,17 @@ def mov_sp_buf():
     return 0xE3A0D000 | rot_imm(BUF)          # mov sp, #BUF
 
 
+def sbz(w):
+    op = (w >> 21) & 15
+    if not (w >> 25) & 1 and (w & 0x90) == 0x90:
+        return w
+    if op in (8, 9, 10, 11):
+        w &= ~(15 << 12)
+    if op in (13, 15):
+        w &= ~(15 << 16)
+    return w
+
+
 def gen_arm(rng):
     out = []
     lo = lambda: rng.choice([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14])
@@ -38,20 +49,21 @@ def gen_arm(rng):
     if k == 0:   # DP imm shift
         op = rng.randrange(16)
         s = rng.randrange(2) if op not in (8, 9, 10, 11) else 1
-        out.append(c | (op << 21) | (s << 20) | (any_() << 16) | (lo() << 12) | (rng.randrange(32) << 7)
-                   | (rng.randrange(4) << 5) | any_())
+        out.append(sbz(c | (op << 21) | (s << 20) | (any_() << 16) | (lo() << 12) | (rng.randrange(32) << 7)
+                   | (rng.randrange(4) << 5) | any_()))
     elif k == 1:  # DP reg shift
         op = rng.randrange(16)
         s = rng.randrange(2) if op not in (8, 9, 10, 11) else 1
-        out.append(c | (op << 21) | (s << 20) | (lo() << 16) | (lo() << 12) | (lo() << 8)
-                   | (rng.randrange(4) << 5) | 0x10 | lo())
+        out.append(sbz(c | (op << 21) | (s << 20) | (lo() << 16) | (lo() << 12) | (lo() << 8)
+                   | (rng.randrange(4) << 5) | 0x10 | lo()))
     elif k == 2:  # DP imm
         op = rng.randrange(16)
         s = rng.randrange(2) if op not in (8, 9, 10, 11) else 1
-        out.append(c | (1 << 25) | (op << 21) | (s << 20) | (any_() << 16) | (lo() << 12) | rng.randrange(4096))
+        out.append(sbz(c | (1 << 25) | (op << 21) | (s << 20) | (any_() << 16) | (lo() << 12) | rng.randrange(4096)))
     elif k == 3:  # MUL/MLA
         rd, rm = rng.sample([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14], 2)
-        out.append(c | (rng.randrange(2) << 21) | (rng.randrange(2) << 20) | (rd << 16) | (lo() << 12)
+        acc = rng.randrange(2)
+        out.append(c | (acc << 21) | (rng.randrange(2) << 20) | (rd << 16) | ((lo() if acc else 0) << 12)
                    | (lo() << 8) | 0x90 | rm)
     elif k == 4:  # long multiply
         hi, lo_, rm = rng.sample([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14], 3)
@@ -66,8 +78,11 @@ def gen_arm(rng):
         else:
             op = rng.randrange(4)
             hi, lo_ = rng.sample([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14], 2)
+            x = rng.randrange(4)
+            if op == 3 or (op == 1 and x & 1):
+                lo_ = 0                         # SMULxy / SMULWy: Rn field SBZ
             out.append(c | 0x01000080 | (op << 21) | (hi << 16) | (lo_ << 12) | (lo() << 8)
-                       | (rng.randrange(4) << 5) | lo())
+                       | (x << 5) | lo())
     elif k == 6:  # MRS / MSR flags
         if rng.randrange(2):
             out.append(c | 0x010f0000 | (lo() << 12))
@@ -82,8 +97,9 @@ def gen_arm(rng):
             w = 0
         l, b = rng.randrange(2), rng.randrange(2)
         rd = rng.choice([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14])
+        imm = rng.randrange(4096) & (~0 if b else ~3)     # QEMU faults on unaligned with the MMU off
         out.append(c | (1 << 26) | (p << 24) | (u << 23) | (b << 22) | (w << 21) | (l << 20) | (13 << 16)
-                   | (rd << 12) | rng.randrange(4096))
+                   | (rd << 12) | imm)
     elif k == 9:  # halfword / signed / doubleword
         out.append(mov_sp_buf())
         p, u, w = rng.randrange(2), rng.randrange(2), rng.randrange(2)
@@ -95,6 +111,8 @@ def gen_arm(rng):
         imm = rng.randrange(256)
         if not l and sh in (2, 3):
             imm &= ~3
+        elif sh != 2:
+            imm &= ~1
         out.append(c | (p << 24) | (u << 23) | (1 << 22) | (w << 21) | (l << 20) | (13 << 16) | (rd << 12)
                    | ((imm >> 4) << 8) | 0x90 | (sh << 5) | (imm & 15))
     elif k == 10:  # LDM/STM
@@ -166,7 +184,9 @@ def build(seed, n):
         h = []
         for _ in range(n):
             h += gen_thumb(rng)
-        h.append(0x4778)          # bx pc -> ARM at (pc+4)&~3
+        if len(h) % 2:
+            h.append(0x46C0)      # nop: bx pc must sit on a word boundary
+        h += [0x4778, 0x46C0]     # bx pc -> ARM at its address + 4
         # bx pc at halfword index i: target = (addr+4)&~3
         hb = b''.join(struct.pack('<H', x) for x in h)
         while len(hb) % 4:
@@ -199,7 +219,7 @@ def qemu_trace(qemu, blob_path, end, tmp):
            '-device', f'loader,addr={BASE:#x},cpu-num=0', '-accel', 'tcg,one-insn-per-tb=on',
            '-d', 'cpu,nochain', '-D', log]
     try:
-        subprocess.run(cmd, timeout=20, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(cmd, timeout=4, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         pass
     rows, cur = [], {}
@@ -209,7 +229,8 @@ def qemu_trace(qemu, blob_path, end, tmp):
         m = RE_PSR.search(line)
         if m and len(cur) == 16:
             row = [cur[15]] + [cur[i] for i in range(15)] + [int(m.group(1), 16)]
-            rows.append(row)
+            if not rows or rows[-1] != row:          # a TB can be logged twice (re-translation)
+                rows.append(row)
             cur = {}
             if row[0] == end:
                 break
@@ -224,7 +245,7 @@ def our_trace(runner, blob_path, end):
 
 
 def mask_psr(row):
-    return row[:16] + [row[16] & 0xf80000ff] if len(row) > 16 else row
+    return row[:16] + [row[16] & 0xf80001ff] if len(row) > 16 else row
 
 
 def main():
