@@ -434,8 +434,19 @@ void qemu_register_reset(QEMUResetHandler *func, void *opaque)
     resets_tail = &e->next;
 }
 int shim_reset_requested;
-void qemu_system_reset_request(int reason) { (void)reason; shim_reset_requested = 1; }
-void qemu_system_shutdown_request(int reason) { (void)reason; shim_reset_requested = 2; }
+/* as QEMU: the CPU stops at once (the firmware loops on SWRST until the reset takes) */
+void qemu_system_reset_request(int reason)
+{
+    (void)reason;
+    shim_reset_requested = 1;
+    if (shim_cpu) shim_cpu->core->stop_req = 1;
+}
+void qemu_system_shutdown_request(int reason)
+{
+    (void)reason;
+    shim_reset_requested = 2;
+    if (shim_cpu) shim_cpu->core->stop_req = 1;
+}
 extern void shim_devices_reset(void);
 void shim_system_reset(void)
 {
