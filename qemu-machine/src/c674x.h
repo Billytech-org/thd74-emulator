@@ -89,10 +89,28 @@ typedef struct C6xInsn {
      * 0xff with the constant in fca / fcb
      */
     uint8_t fast, fa, fb, fd;
+    uint8_t xk;             /* run_plain() dispatch: XK_* (set at decode) */
+    int8_t ccr;             /* condition register (0-63), -1 always, -2 never */
     uint8_t umask;          /* SPMASK bit of the unit (0: none) */
     uint8_t msh, amask;     /* load/store: offset shift, address bits cleared */
     int32_t fca, fcb;
 } C6xInsn;
+
+/*
+ * An execute packet run_plain() can issue without step(): up to
+ * C6X_EPC_MAX instructions, copied from the decode cache in issue order
+ * (stores last), the address after it, and the packet that ran after it
+ * last time (used while its pc still matches).
+ */
+#define C6X_EPC_MAX 4
+#define C6X_EPC_SIZE 8192
+typedef struct C6xEPC {
+    uint32_t pc;            /* 1 = empty */
+    uint32_t next;
+    uint8_t k;
+    struct C6xEPC *succ;
+    C6xInsn in[C6X_EPC_MAX];
+} C6xEPC;
 
 typedef struct C6xMem {
     void *opaque;
@@ -187,6 +205,8 @@ typedef struct C674x {
     /* decode cache: fetch packet address -> decoded instructions */
     struct C6xFP *fpcache;
     uint32_t fpcache_mask;
+    /* run_plain()'s execute packets: pc -> copies of their instructions */
+    struct C6xEPC *epcache;
 
     /* data watch: watch() is called for loads and stores in [watch_lo, watch_hi) */
     uint32_t watch_lo, watch_hi;

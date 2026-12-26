@@ -604,6 +604,15 @@ static void exec_table(C674x *c, const C6xInsn *in, const uint32_t *dlo);
 
 /* ----------------------------------------------------------- fast path */
 
+/* run_plain()'s dispatch of an instruction (C6xInsn.xk) */
+enum { XK_GEN, XK_FAST, XK_MEM };
+
+/* the condition, from the decoded register index (C6xInsn.ccr) */
+static inline __attribute__((always_inline)) bool cond_ccr(const C674x *c, const C6xInsn *in)
+{
+    return in->ccr == -1 || (in->ccr >= 0 && (c->r[in->ccr] == 0) == (in->z != 0));
+}
+
 /* SPMASK bit of an instruction's unit: L1 L2 S1 S2 D1 D2 M1 M2, -1 for none */
 static int unit_bit(const C6xInsn *in)
 {
@@ -624,6 +633,26 @@ static void prep_fast(C6xInsn *in)
     int n;
 
     in->fast = 0;
+    in->xk = XK_GEN;
+    {
+        static const int8_t cr[8] = { -1, 32, 33, 34, 1, 2, 0, -2 };
+        in->ccr = cr[in->creg & 7];
+        if (in->creg == 0) {
+            in->ccr = -1;
+        }
+    }
+    if (in->mn != MN_INVALID && !in->form && in->unit == U_D && in->msize &&
+        in->mn != MN_PLD && in->mn >= 0) {
+        switch (in->mn) {
+        case MN_LDB: case MN_LDBU: case MN_LDH: case MN_LDHU: case MN_LDW: case MN_LDNW:
+        case MN_LDDW: case MN_LDNDW: case MN_STB: case MN_STH: case MN_STW: case MN_STNW:
+        case MN_STDW: case MN_STNDW:
+            in->xk = XK_MEM;
+            break;
+        default:
+            break;
+        }
+    }
     {
         int b = unit_bit(in);
         in->umask = b < 0 ? 0 : 1u << b;
@@ -681,9 +710,10 @@ static void prep_fast(C6xInsn *in)
     }
     in->fd = (in->dside << 5) | (in->dst & 31);
     in->fast = 1;
+    in->xk = XK_FAST;
 }
 
-static void exec_fast(C674x *c, const C6xInsn *in)
+static inline __attribute__((always_inline)) void exec_fast(C674x *c, const C6xInsn *in)
 {
     uint32_t a = in->fa < 64 ? c->r[in->fa] : (uint32_t)in->fca;
     uint32_t b = in->fb < 64 ? c->r[in->fb] : (uint32_t)in->fcb;
@@ -1507,6 +1537,10 @@ void c674x_flush_decode(C674x *c)
     for (uint32_t i = 0; i <= c->fpcache_mask; i++) {
         c->fpcache[i].addr = 1;
     }
+    for (uint32_t i = 0; i < C6X_EPC_SIZE; i++) {
+        c->epcache[i].pc = 1;
+        c->epcache[i].succ = NULL;
+    }
 }
 
 /*
@@ -2059,6 +2093,7 @@ void c674x_init(C674x *c, const C6xMem *mem)
     c->mem = *mem;
     c->fpcache_mask = 8191;
     c->fpcache = calloc(c->fpcache_mask + 1, sizeof(C6xFP));
+    c->epcache = calloc(C6X_EPC_SIZE, sizeof(C6xEPC));
     c674x_flush_decode(c);
 }
 
@@ -2066,6 +2101,8 @@ void c674x_free(C674x *c)
 {
     free(c->fpcache);
     c->fpcache = NULL;
+    free(c->epcache);
+    c->epcache = NULL;
 }
 
 void c674x_reset(C674x *c, uint32_t pc)
@@ -2152,6 +2189,7 @@ static void skip_nops(C674x *c, uint64_t end)
 static void run_plain(C674x *c, uint64_t end)
 {
     const C6xInsn **ep = c->ep;
+    C6xEPC *prev = NULL;
 
     while (c->cycle < end) {
         if (c->npend) {
@@ -2186,7 +2224,50 @@ static void run_plain(C674x *c, uint64_t end)
         }
 
         uint32_t pc = c->pc;
-        C6xFP *fp = &c->fpcache[(pc >> 5) & c->fpcache_mask];
+        C6xEPC *e = prev && prev->succ && prev->succ->pc == pc ? prev->succ :
+                    &c->epcache[(pc >> 1) & (C6X_EPC_SIZE - 1)];
+        if (e->pc == pc) {
+            if (prev && prev->next == pc) {
+                prev->succ = e;
+            }
+            int nops = 0;
+            c->packets++;
+            for (int j = 0; j < e->k; j++) {
+                const C6xInsn *in = &e->in[j];
+                int nn;
+                switch (in->xk) {
+                case XK_FAST:
+                    if (cond_ccr(c, in)) {
+                        exec_fast(c, in);
+                    }
+                    continue;
+                case XK_MEM:
+                    if (cond_ccr(c, in)) {
+                        exec_mem(c, in);
+                    }
+                    nn = in->prot ? 4 : 0;
+                    break;
+                default:
+                    nn = exec_insn(c, in, e->next);
+                    break;
+                }
+                if (nn > nops) {
+                    nops = nn;
+                }
+            }
+            c->insns += e->k;
+            c->pc = e->next;
+            if (nops) {
+                c->nop_left = nops;
+            }
+            c->cycle++;
+            prev = e;
+            if (c->idle | c->halted | c->ndfr | c->sp.active) {
+                return;
+            }
+            continue;
+        }
+                C6xFP *fp = &c->fpcache[(pc >> 5) & c->fpcache_mask];
         if (fp->addr != (pc & ~31u)) {
             return;
         }
@@ -2219,6 +2300,26 @@ static void run_plain(C674x *c, uint64_t end)
             }
             next = k - n1 < f2->n ? f2->insn[k - n1].addr : f2->addr + 32;
         }
+        if (k <= C6X_EPC_MAX) {
+            /* keep a copy for next time, in issue order (stores last) */
+            int m = 0;
+            for (int j = 0; j < k; j++) {
+                if (!ep[j]->st) {
+                    e->in[m++] = *ep[j];
+                }
+            }
+            for (int j = 0; j < k; j++) {
+                if (ep[j]->st) {
+                    e->in[m++] = *ep[j];
+                }
+            }
+            e->pc = pc;
+            e->next = next;
+            e->k = k;
+            e->succ = NULL;
+            continue;           /* issue it from the copy */
+        }
+        prev = NULL;
         int nops = 0, nst = 0;
 
         c->packets++;
