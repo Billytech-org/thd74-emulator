@@ -2140,6 +2140,118 @@ static void skip_nops(C674x *c, uint64_t end)
     c->nop_cycles += n;
 }
 
+/*
+ * Straight-line code (no SPLOOP, no breakpoints, trace or cache model): the
+ * cycles step() would run, without its general case. Most busy cycles of the
+ * radio's DSP program are single-instruction packets outside SPLOOP, so the
+ * per-packet work is what costs. Returns at once (nothing done this cycle)
+ * whenever the packet or the state needs step(): a pending interrupt, a
+ * packet that is not in the decode cache yet or spans two fetch packets, an
+ * SPLOOP or SPMASK packet, deferred DP stages, IDLE, a multi-cycle NOP.
+ */
+static void run_plain(C674x *c, uint64_t end)
+{
+    const C6xInsn **ep = c->ep;
+
+    while (c->cycle < end) {
+        if (c->npend) {
+            commit(c, c->cycle);
+        }
+        if (c->ndfr) {
+            return;
+        }
+        for (int i = 0; i < c->nbr; i++) {
+            if (c->br[i].due <= c->cycle) {
+                c->pc = c->br[i].to;
+                c->nop_left = 0;
+                c->br[i] = c->br[--c->nbr];
+                i--;
+            }
+        }
+        if (c->nop_left > 1) {
+            /* all but the last cycle at once (it makes progress: the
+             * branches still in flight are due after this cycle) */
+            skip_nops(c, end);
+            continue;
+        }
+        if (c->nop_left) {
+            /* a cycle of a multi-cycle NOP: nothing issues, no interrupt */
+            c->nop_left--;
+            c->nop_cycles++;
+            c->cycle++;
+            continue;
+        }
+        if (!c->nbr && pending_irq(c)) {
+            return;
+        }
+
+        uint32_t pc = c->pc;
+        C6xFP *fp = &c->fpcache[(pc >> 5) & c->fpcache_mask];
+        if (fp->addr != (pc & ~31u)) {
+            return;
+        }
+        int i = fp->at[(pc & 31) >> 1];
+        if (i >= fp->n) {
+            return;
+        }
+        int k = fp->epn[i];
+        if (!k || fp->epmask[i] || fp->epflags[i]) {
+            return;
+        }
+        uint32_t next;
+        int n1 = fp->n - i;
+        if (k <= n1) {
+            for (int j = 0; j < k; j++) {
+                ep[j] = &fp->insn[i + j];
+            }
+            next = i + k < fp->n ? fp->insn[i + k].addr : fp->addr + 32;
+        } else {
+            /* the packet runs into the next fetch packet */
+            const C6xFP *f2 = &c->fpcache[((fp->addr + 32) >> 5) & c->fpcache_mask];
+            if (f2->addr != fp->addr + 32) {
+                return;
+            }
+            for (int j = 0; j < n1; j++) {
+                ep[j] = &fp->insn[i + j];
+            }
+            for (int j = 0; j < k - n1; j++) {
+                ep[n1 + j] = &f2->insn[j];
+            }
+            next = k - n1 < f2->n ? f2->insn[k - n1].addr : f2->addr + 32;
+        }
+        int nops = 0, nst = 0;
+
+        c->packets++;
+        for (int j = 0; j < k; j++) {
+            if (ep[j]->st) {
+                nst++;
+                continue;
+            }
+            int nn = exec_insn(c, ep[j], next);
+            if (nn > nops) {
+                nops = nn;
+            }
+        }
+        for (int j = 0; nst && j < k; j++) {
+            if (ep[j]->st) {
+                int nn = exec_insn(c, ep[j], next);
+                if (nn > nops) {
+                    nops = nn;
+                }
+            }
+        }
+        c->insns += k;
+        c->pc = next;
+        if (nops) {
+            c->nop_left = nops;
+        }
+        c->cycle++;
+        if (c->idle | c->halted | c->ndfr | c->sp.active) {
+            return;
+        }
+    }
+}
+
 uint64_t c674x_run(C674x *c, uint64_t cycles)
 {
     uint64_t start = c->cycle, end = c->cycle + cycles;
@@ -2152,6 +2264,14 @@ uint64_t c674x_run(C674x *c, uint64_t cycles)
         }
         if (c->nop_left > 1 && !c->sp.active && !c->idle && !c->trace) {
             skip_nops(c, end);
+        }
+        if (!c->sp.active && !c->idle && !c->nbp && !c->trace && !c->cache) {
+            uint64_t c0 = c->cycle;
+            c->bp_skip = false;
+            run_plain(c, end);
+            if (c->cycle != c0) {
+                continue;
+            }
         }
         step(c);
     }
