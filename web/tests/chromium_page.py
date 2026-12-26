@@ -80,6 +80,11 @@ with sync_playwright() as p:
     pg.reload()
     s = wait_state(pg, lambda s: len(s['images']) > 0, 20)
     check(len(s['images']) > 0, f"after reload the image is still there: {s['images']}")
+    # the microSD card (on by default): the blank card and what the radio wrote are kept in IndexedDB
+    nchunks = pg.evaluate('''() => new Promise(ok => { const r = indexedDB.open('thd7x-emulator');
+        r.onsuccess = () => { const db = r.result; if (!db.objectStoreNames.contains('card')) return ok(-1);
+          const q = db.transaction('card').objectStore('card').count(); q.onsuccess = () => ok(q.result); }; })''')
+    check(nchunks > 0, f'microSD card kept in IndexedDB ({nchunks} chunks of 64 KB)')
     nonfile = [u for u in reqs if not u.startswith(('file:', 'blob:', 'data:'))]
     check(not nonfile, f'no network requests ({nonfile[:3]})')
     check(not errors, f'no page errors ({errors[:3]})')

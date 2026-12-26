@@ -270,7 +270,11 @@ blank card and returns written chunks with `saved` (contract above); thd7x-lite 
 `-C OUT` writes it back at exit. Tested: `node web/tests/node_card.mjs READY.bin 25` (the worker in Node with stub worker
 globals) PASS for the TH-D74 V1.11 and TH-D75 V1.03 images: the radio creates its folder on the blank card, `save` returns
 9 chunks, a second `save` none, the saved chunks load into a new worker; thd7x-lite with a 4 GiB card shows the SD icon.
-The pages do not offer the card yet: panel.js needs a card switch and IndexedDB storage of the chunks (page side).
+The pages have the card on by default (as a radio with a card in it): `web/page/backend.js` keeps it in IndexedDB
+(database version 2, store `card`, keys `d74/INDEX` / `d75/INDEX`, one card per radio, kept when an image is reset or
+deleted) and saves the chunks with the settings; `?card=0` in the address (or localStorage `thd7x-card` = 0) leaves the slot
+empty. The worker's `stat.dirty` now also means "the radio wrote to its card". chromium_page.py checks that the card is
+kept (9 chunks after the first boot on both radios).
 Script: `sh web/tests/bench_live.sh READY75.bin TONE.raw OUTDIR [REF_OPEN.raw REF_CLOSED.raw]` runs both benchmarks on a
 copy of the image and compares the speaker output (79.25 G open, 68.21 G closed at this commit).
 Also tried and dropped: `run_loading()`, step()'s sequence specialised for SPLOOP loading cycles (same fetch, issue order

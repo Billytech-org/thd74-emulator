@@ -92,6 +92,7 @@ int X(e_card_new)(uint32_t size_mb)
 }
 uint32_t X(e_card_nchunk)(void) { return card_blk ? card_blk->nchunk : 0; }
 uint8_t *X(e_card_chunk)(uint32_t i, int create) { return shim_blk_chunk(card_blk, i, create); }
+int X(e_card_dirty)(void) { int d = card_blk && card_blk->dirty; if (card_blk) card_blk->dirty = false; return d; }
 void X(e_card_mark)(uint32_t i) { if (card_blk && i < card_blk->nchunk && card_blk->chunk[i]) card_blk->chunk_dirty[i] = 1; }
 int X(e_card_take_dirty)(uint32_t i)
 {

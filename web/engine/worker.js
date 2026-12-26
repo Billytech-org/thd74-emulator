@@ -115,7 +115,7 @@ function tick() {
       }
     }
     postMessage({ t: 'stat', speed, vtime: E.e_virtual_us() / 1e6, idle: E.e_idle_us() / 1e6, insns: E.e_insns(),
-                  frames, radio, firstBoot: !!firstBoot, dsp, dspShare: dspWorker ? 1000 : dsp ? Math.round(dspShare) : 0, dspWorker: !!dspWorker, dspGivenMs: dspWorker ? Math.round(E.e_dsp_given_ms()) : 0, audioRate: dsp ? Math.round(audRate) : 0, tx: !(gpio & GPIO_PTT), off: false, dirty: !!E.e_flash_dirty() });
+                  frames, radio, firstBoot: !!firstBoot, dsp, dspShare: dspWorker ? 1000 : dsp ? Math.round(dspShare) : 0, dspWorker: !!dspWorker, dspGivenMs: dspWorker ? Math.round(E.e_dsp_given_ms()) : 0, audioRate: dsp ? Math.round(audRate) : 0, tx: !(gpio & GPIO_PTT), off: false, dirty: !!E.e_flash_dirty() | !!E.e_card_dirty() });
   }
 }
 
