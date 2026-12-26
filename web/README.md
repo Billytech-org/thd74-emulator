@@ -184,11 +184,12 @@ in a 16384-slot table indexed by pc (`C6xEPC`, flushed with the decode cache), s
 lookup instead of the fetch-packet walk. Each instruction carries a dispatch kind and its condition register from decode
 (`C6xInsn.xk`, `ccr`): ALU forms of the fast path and loads/stores run inline (`exec_one()`, also for SPLOOP cycles), the
 rest through `exec_insn()`. Memory after the 4 s DSP replay is identical; the C674x suite (cl6x -O0/-O3) passes with the
-same cycle counts. Host instructions (perf, replay 4 s): 24.51 G -> 20.70 G (-16 %). Wasm replay (Node, 2 s): 2.82-3.01 s
--> 2.73-2.84 s. Node lock-step TH-D75 8 s, whole process: 104.3 G -> 97.1 G instructions; wall times on this host (load
+same cycle counts. Host instructions (perf, replay 4 s): 24.51 G -> 20.70 G (-16 %). Wasm replay (Node, 2 s): 16.91 G -> 14.72 G
+host instructions (-13 %), 2.82-3.01 s -> 2.65-2.84 s. Node lock-step TH-D75 8 s, whole process: 104.3 G -> 97.1 G instructions; wall times on this host (load
 10-17) vary by +-30 % between identical runs, so no wall-clock gain is claimed from them.
 Tried and dropped: pending writes on a 32-slot timing wheel (+5 % host instructions); a separate queue for writes with no
-delay slots (+5 %); a successor link between cached packets (the table lookup alone is cheaper).
+delay slots (+5 %); a successor link between cached packets (the table lookup alone is cheaper); commit() skipped until the
+earliest due cycle, again, now measured in wasm (+3 %).
 Where the time goes now (wasm, D75 lock-step, DSP side): the run loop ~39 %, `commit()` ~17 %, SPLOOP cycles (`step()`)
 ~13 %, the instruction bodies ~28 %. The radio's DSP code issues mostly one-instruction packets; per busy cycle the
 interpreter spends ~110 host instructions, so 1.0x needs a different execution model (packets translated into straight
