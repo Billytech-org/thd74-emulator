@@ -52,6 +52,10 @@ struct ArmCpu {
     int halted;               /* in WFI */
     int pending;              /* re-check exceptions before the next insn */
     int stop_req;             /* host: leave arm_run after this insn */
+    /* idle hint: taking the branch at idle_branch to idle_target sleeps like WFI (0 = off).
+     * For firmware whose idle task polls instead of waiting for interrupts. */
+    uint32_t idle_branch, idle_target;
+    uint64_t idle_hits;
 
     uint64_t insns;           /* executed instructions */
 

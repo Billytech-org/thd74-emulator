@@ -55,9 +55,28 @@ static void add_ev(const char *spec)
     g_strfreev(f);
 }
 
+/* Idle hints: firmware whose idle task polls. Armed only if the code at both addresses matches. */
+static const struct { const char *what; uint32_t branch, target; uint16_t branch_insn, target_insn; } idle_hints[] = {
+    { "TH-D74 V1.11 idle task", 0xC00A8358, 0xC00A8312, 0xE7DB, 0x7820 },
+};
+static void arm_idle_hint(ArmCpu *cpu)
+{
+    for (size_t i = 0; i < ARRAY_SIZE(idle_hints); i++) {
+        uint16_t b = 0, t = 0;
+        address_space_read(&address_space_memory, idle_hints[i].branch, MEMTXATTRS_UNSPECIFIED, &b, 2);
+        address_space_read(&address_space_memory, idle_hints[i].target, MEMTXATTRS_UNSPECIFIED, &t, 2);
+        if (b == idle_hints[i].branch_insn && t == idle_hints[i].target_insn) {
+            cpu->idle_branch = idle_hints[i].branch;
+            cpu->idle_target = idle_hints[i].target;
+            fprintf(stderr, "idle hint: %s\n", idle_hints[i].what);
+            return;
+        }
+    }
+}
+
 int main(int argc, char **argv)
 {
-    int power = 1;
+    int power = 1, idle = 1;
     const char *flash = NULL, *out = "lcd.ppm", *mach = "thd74", *wout = NULL;
     double secs = 10;
     int64_t ns_per_insn = 4;
@@ -71,6 +90,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-d")) dump = 1;
         else if (!strcmp(argv[i], "-e") && i + 1 < argc) add_ev(argv[++i]);
         else if (!strcmp(argv[i], "-P")) power = 0;
+        else if (!strcmp(argv[i], "-I")) idle = 0;
         else if (!strcmp(argv[i], "-v")) qemu_loglevel = LOG_UNIMP | LOG_GUEST_ERROR;
         else flash = argv[i];
     }
@@ -92,6 +112,7 @@ int main(int argc, char **argv)
     if (dump) shim_memory_dump(stderr);
     ArmCpu *cpu = shim_cpu->core;
     shim_ns_per_insn = ns_per_insn;
+    if (idle) arm_idle_hint(cpu);
     if (getenv("THD7X_PCTRACE")) { cpu->trace = 2; cpu->trace_fp = stdout; }
     if (power) {          /* as the panel: hold the power key 0.5 s .. 2.5 s */
         add_ev("0.5:/machine/gpio:in0:0x0800a080");
@@ -139,6 +160,7 @@ int main(int argc, char **argv)
     fprintf(stderr, "virtual %.3f s (idle %.3f s) in %.3f s wall = %.2fx real time; %llu insns, %.1f MIPS; pc %08x\n",
             shim_virtual_ns * 1e-9, idle_ns * 1e-9, w, shim_virtual_ns * 1e-9 / w,
             (unsigned long long)cpu->insns, cpu->insns / w / 1e6, cpu->r[15]);
+    fprintf(stderr, "idle hint taken %llu times\n", (unsigned long long)cpu->idle_hits);
     dump_lcd(out);
     if (wout) {
         FILE *o = fopen(wout, "wb");

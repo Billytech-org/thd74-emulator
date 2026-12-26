@@ -1186,6 +1186,10 @@ uint64_t arm_run(ArmCpu *c, uint64_t n)
             c->exc = 0;
             take_exception(c, ARM_MODE_ABT, 0x10, g_pc + 8, 0);
         }
+        if (g_pc == c->idle_branch && g_npc == c->idle_target && c->idle_branch) {
+            c->halted = 1;
+            c->idle_hits++;
+        }
         c->r[15] = g_npc;
         c->insns++;
         done++;
