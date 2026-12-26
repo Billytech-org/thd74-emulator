@@ -105,6 +105,50 @@ FW_SITES_MAX = 256
 IMG_SPLASH = 592                            # the power-on picture, the one picture a patch may replace
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
 
+# TH-D75 V1.03 (the same container, check formulas and settings store; segment 0x61600000 VOICE DATA instead of
+# DATA). use_d75() switches the module to it; an updater says which radio it is for by its firmware marker.
+VOICE = 0x61600000
+NAMES[VOICE] = "VOICE DATA"
+RADIO, MACHINE, MODEL = "d74", "thd74", "TH-D74"
+D75_MARK = b"TH-D75 Firmware Updater"
+D75 = {"SUPPORTED": "V1.03", "MARK": D75_MARK, "STOCK_SHA256": None,
+       "STOCK_ASSEMBLED": "18ab160a927c17da88fb6744c0640d2b5dec02c8ab5433f546ca739da296db19",   # E and J updaters alike
+       "LAYOUT": [(FW, 6, 0x280000, 0x280000, 0x280000), (IMG, 1, 0x58000, 0x60000, 0x60000),
+                  (DSP, 3, 0x100000, 0x100000, 0x100000), (VOICE, 22, 0xA00000, 0xA00000, 0xA00000),
+                  (FONT, 2, 0xB8000, 0xC0000, 0xC0000), (CHK, 0, 2, 0, 0), (BANNER, 0, 0x20, 0, 0)]}
+# hashes of the stock V1.03 segments (web/tests/importer_ref.mjs; the same in web/importer/thd7x_import.js)
+D75_REF = {"seg": {VOICE: "861082d1cfd24ac048b1c576d7421da06c8c6df55feaa48959d7fa7bc05928a9",
+                   FONT: "9c77c21333b8f69b4aa934734faaa56728bf0c6df4e226806e3cbeabd770e072"},
+           "banner_voice": "a187e0549c00e41ab0e9608f5486e60e0eb8763292bc5ab00a2b995e5317870b",
+           "fw_header": "93fc24233f2a1dea50edcf55ce196dd7b00f44164eb59f16cdfc0ad2df99bae2"}
+
+
+def use_d75():
+    """Switch this module to the TH-D75 V1.03 updater (call before decoding a D75 updater)."""
+    global RADIO, MACHINE, MODEL, SUPPORTED, MARK, STOCK_SHA256, STOCK_ASSEMBLED, LAYOUT, LABELS, KIND
+    RADIO, MACHINE, MODEL = "d75", "thd75", "TH-D75"
+    SUPPORTED, MARK, STOCK_SHA256 = D75["SUPPORTED"], D75["MARK"], D75["STOCK_SHA256"]
+    STOCK_ASSEMBLED, LAYOUT = D75["STOCK_ASSEMBLED"], D75["LAYOUT"]
+    LABELS = {"stock": f"Stock firmware ({SUPPORTED})", "frank": "Frank Mode", "custom": f"Modified {SUPPORTED}"}
+    KIND = {"stock": f"the stock Kenwood {SUPPORTED} updater", "frank": f"a FrankenVerter-patched {SUPPORTED} updater",
+            "custom": f"a modified {SUPPORTED} updater (not stock, and not only FrankenVerter's changes)"}
+
+
+def classify_d75(flash):
+    """(mode, summary) of a valid D75 V1.03 image. FrankenVerter's D75 windows are not pinned down here: "frank" when
+    VOICE DATA, FONT DATA, the banner and the FIRMWARE header are stock (only FIRMWARE code, DSP, IMAGE DATA differ)."""
+    if hashlib.sha256(flash).hexdigest() == STOCK_ASSEMBLED:
+        return "stock", {}
+    n = segments_of(flash)
+    probs = [f"{NAMES[sa]} differs from stock (FrankenVerter never changes it)"
+             for sa in (VOICE, FONT) if _h(n[sa]) != D75_REF["seg"][sa]]
+    if _h(n[BANNER] + n[VOICE]) != D75_REF["banner_voice"] and _h(n[VOICE]) == D75_REF["seg"][VOICE]:
+        probs.append(f"{NAMES[BANNER]} differs from stock")
+    if _h(n[FW][:FW_HEADER]) != D75_REF["fw_header"]:
+        probs.append("FIRMWARE: its header differs from stock")
+    return ("custom" if probs else "frank"), {"outside_windows": probs}
+
+
 STORE_SECTORS = range(0xA0000, 0x160000, 0x20000)   # settings store: NOR sectors 5-10
 MODEL_TYPE = 4                                       # what the machine's strap byte selects (TH-D74A)
 
@@ -274,7 +318,7 @@ class Updater:
         """Structure and check formulas; true for the stock file and for any correctly patched one."""
         got = [(s["sa"], s["ET"], s["DL"], s["CL"], s["EL"]) for s in self.segs]
         if got != LAYOUT:
-            refuse("the segment list is not the TH-D74 V1.11 one (another version, or a damaged file)")
+            refuse(f"the segment list is not the {MODEL} {SUPPORTED} one (another version, or a damaged file)")
         for s in self.segs:
             if s["sa"] - FLASH_BASE < UPDATE_FIRST:
                 refuse(f"a segment writes below flash 0x{UPDATE_FIRST:X}")
@@ -284,7 +328,7 @@ class Updater:
         fw = g[FW]["data"]
         if any(b != 0xFF for b in fw[0x40:0x60] + fw[0x62:0x64]):
             refuse("FIRMWARE carries bytes where the final writes go")
-        for sa in (IMG, DSP, DATA, FONT):
+        for sa in [x[0] for x in LAYOUT if x[0] not in (FW, CHK, BANNER)]:       # D74: IMG, DSP, DATA, FONT
             s = g[sa]
             if sum16(s["data"], s["CL"]) != s["CA"] or s["CA"] != s["CB"]:
                 refuse(f"{NAMES[sa]}: its check value is not its word sum")
@@ -702,8 +746,10 @@ def first_boot(src, dst, qemu, timeout=300, settle=15, min_secs=30, log=print, t
     here is ever stopped (by its own handle). tick(seconds) is called every 2 s."""
     work = dst.with_name(dst.name + ".boot")
     shutil.copyfile(src, work)
-    cmd = [qemu, "-M", "thd74", "-drive", f"if=pflash,format=raw,file={work}", "-display", "none",
-           "-serial", "null", "-monitor", "stdio", "-no-reboot"]
+    # the D74 resets once its store is written (-no-reboot ends QEMU there); the D75 resets itself early in its
+    # first boot and goes on to its main screen, so it runs until the store has settled
+    cmd = [qemu, "-M", MACHINE, "-drive", f"if=pflash,format=raw,file={work}", "-display", "none",
+           "-serial", "null", "-monitor", "stdio"] + (["-no-reboot"] if RADIO == "d74" else [])
     # CREATE_NO_WINDOW: no console window when run from the Windows panel (pythonw)
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -792,18 +838,26 @@ def import_updater(a, log=print, progress=None):
     except OSError as e:
         refuse(f"cannot read {exe_path}: {e}")
     base = Path(a.data) if a.data else data_dir()
+    if D75_MARK in exe and RADIO != "d75":
+        if getattr(a, "radio", None) == "d74":
+            refuse("this is a TH-D75 updater; this is the TH-D74 emulator")
+        use_d75()
+    elif getattr(a, "radio", None) == "d75" and RADIO != "d75":
+        refuse("this is not a TH-D75 V1.03 updater (no TH-D75 firmware in it)")
     if MARK not in exe:
-        refuse("this is not a TH-D74 firmware updater (no firmware resource in it)")
+        refuse(f"this is not a {MODEL} firmware updater (no firmware resource in it)")
     step("decode", fraction=0.0)
     u = Updater(exe, progress=lambda f: step("decode", fraction=round(f, 3)))
     ver = u.version()
     if not ver.startswith(SUPPORTED):
         refuse(f"this is the updater for firmware {ver or '(unknown version)'}; only {SUPPORTED} is supported. "
-               f"Download the {SUPPORTED} updater (TH-D74_V111_e.exe) from Kenwood.")
+               f"Download the {SUPPORTED} updater ({MODEL}_{SUPPORTED.replace('.', '')}_e.exe) from Kenwood.")
     step("build")
     u.check()
     flash = u.assemble()
-    if u.sha256 == STOCK_SHA256:
+    if RADIO == "d75":
+        mode, summary = classify_d75(flash)
+    elif u.sha256 == STOCK_SHA256:
         mode, summary = "stock", {}
         if STOCK_ASSEMBLED and hashlib.sha256(flash).hexdigest() != STOCK_ASSEMBLED:
             refuse("internal error: the stock updater decoded to an unexpected image")
@@ -821,6 +875,9 @@ def import_updater(a, log=print, progress=None):
     step("build", kind=mode, kind_text=KIND[mode], label=label, name=name)
     if mode == "stock":
         log(f"{exe_path.name}: {KIND['stock']}")
+    elif mode == "frank" and RADIO == "d75":
+        log(f"{exe_path.name}: {KIND['frank']}: VOICE DATA, FONT DATA, the banner and the FIRMWARE header are stock "
+            "(FrankenVerter's TH-D75 windows are not checked byte for byte yet)")
     elif mode == "frank":
         log(f"{exe_path.name}: {KIND['frank']}: every change is inside FrankenVerter's windows"
             + (" (checked byte for byte against the imported stock image)" if summary.get("exact") else
@@ -833,7 +890,7 @@ def import_updater(a, log=print, progress=None):
     for f in ("ready.bin", "image.json"):
         (d / f).unlink(missing_ok=True)
     write_atomic(d / "assembled.bin", flash)
-    meta = {"name": name, "label": label, "mode": mode, "kind": KIND[mode], "version": ver,
+    meta = {"name": name, "label": label, "radio": RADIO, "mode": mode, "kind": KIND[mode], "version": ver,
             "updater": {"file": exe_path.name, "sha256": u.sha256},
             "segments": [{"addr": f"0x{s['sa']:08X}", "what": NAMES[s["sa"]], "bytes": len(s["data"]),
                           "sha256": hashlib.sha256(s["data"]).hexdigest()} for s in u.segs],
@@ -875,6 +932,8 @@ def parser():
     ap.add_argument("updater", nargs="?", help="your own TH-D74 V1.11 updater .exe (stock, FrankenVerter-patched "
                                                "or another valid V1.11 one)")
     ap.add_argument("--data", help="data folder (default: $THD74_DATA or the platform default)")
+    ap.add_argument("--radio", choices=("d74", "d75"), help="refuse an updater for the other radio (default: "
+                                                           "either; a TH-D75 V1.03 updater is recognised by itself)")
     ap.add_argument("--name", help="image name (default: stock, else the updater's file name); an existing image "
                                    "of that name is replaced")
     ap.add_argument("--label", help="label shown in the front panel")

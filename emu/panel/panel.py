@@ -819,7 +819,7 @@ class Importer:
         ok = None
         try:
             self._say(f"checking {name} ({tmp.stat().st_size} bytes) ...")
-            args = ti.main_args([str(tmp), "--qemu", self.qemu] + (["--data", self.data] if self.data else []))
+            args = ti.main_args([str(tmp), "--qemu", self.qemu, "--radio", RADIO] + (["--data", self.data] if self.data else []))
             d = ti.import_updater(args, log=self._say, progress=self._progress)
             meta = json.loads((d / "image.json").read_text())
             secs = meta.get("first_boot", {}).get("secs")
@@ -1223,11 +1223,11 @@ def main():
     own_run = a.run
     a.run = a.run or default_run(a.data)
     if RADIO != "d74":
-        # its own run folder (saved settings per image); the importer (tools/thd74_import.py) is TH-D74 only so far:
-        # give the TH-D75 images with --image NAME=PATH
+        # its own run folder (saved settings per image) and its own images: DATA/d75 of the importer's folder
         if not own_run:
             a.run = str(Path(a.run).with_name(Path(a.run).name + "-" + RADIO))
-        a.no_import = True
+        if not a.data:
+            a.data = str(thd74_import().data_dir() / RADIO)
     images = find_images(a)
     if not os.access(a.qemu, os.X_OK):
         sys.exit(f"panel.py: {a.qemu} not found; build it with qemu-machine/setup.sh")
