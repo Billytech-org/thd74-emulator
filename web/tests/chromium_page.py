@@ -57,6 +57,12 @@ with sync_playwright() as p:
     pg.locator('#radio').screenshot(path=str(out / 'menu.png'))
     seq1 = pg.evaluate('() => +document.querySelector("canvas").dataset.seq || 0')
     check(seq1 > seq0, f'MENU changed the LCD (frame {seq0} -> {seq1})')
+    pg.evaluate('() => window.thd74.setVol(120)'); pg.wait_for_timeout(1500)
+    e = pg.evaluate('() => window.thd7xBackend.state().error')
+    check(not e, f'volume knob accepted by the engine ({e!r})')
+    pg.evaluate('() => window.thd74.post("/api/encoder", {steps: 2})'); pg.wait_for_timeout(1500)
+    e = pg.evaluate('() => window.thd7xBackend.state().error')
+    check(not e, f'tuning knob accepted ({e!r})')
     themes = pg.evaluate('() => [...document.querySelectorAll("#theme option")].map(o => o.value)')
     check(len(themes) >= 6, f'themes: {themes}')
     for t in themes:

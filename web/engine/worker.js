@@ -187,7 +187,9 @@ onmessage = async ({ data: d }) => {
       postMessage({ t: 'saved', settings: f.buffer }, [f.buffer]);
       break;
     }
-    case 'volume': case 'rx': case 'mic': break;   // audio: not in this build yet (DSP not stepped)
+    // the volume knob is the ADC's channel 3 (0..255, as emu/panel/panel.py); v is that value
+    case 'volume': qom('/machine/adc', 'ch3', String(Math.max(0, Math.min(255, Math.round(+d.v || 0))))); break;
+    case 'rx': case 'mic': break;   // audio in: not in this build yet
     default: throw new Error('unknown message ' + d.t);
     }
   } catch (e) {
