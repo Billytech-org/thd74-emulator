@@ -9,7 +9,7 @@ M = WEB.parent / 'qemu-machine' / 'src'
 OUT = HERE / 'dist'
 OBJ = OUT / 'obj'
 CC = [sys.executable, '-m', 'ziglang', 'cc', '-target', 'wasm32-wasi']
-CFLAGS = ['-O2', '-std=gnu11', '-DTHD7X_LITE', '-D_WASI_EMULATED_SIGNAL', f'-I{WEB}/shim/include', f'-I{M}']
+CFLAGS = ['-O2', '-g0', '-std=gnu11', '-DTHD7X_LITE', '-D_WASI_EMULATED_SIGNAL', f'-I{WEB}/shim/include', f'-I{M}']
 srcs = [WEB / 'lite' / 'engine.c', WEB / 'core' / 'arm926.c', *sorted((WEB / 'shim').glob('*.c')),
         *sorted(M.glob('omapl138_*.c')), *sorted(M.glob('thd74*.c')), M / 'c6x_dsp.c', M / 'c674x.c']
 OBJ.mkdir(parents=True, exist_ok=True)
@@ -21,7 +21,8 @@ for s in srcs:
         subprocess.run(CC + CFLAGS + ['-c', str(s), '-o', str(o)], check=True)
     objs.append(str(o))
 wasm = OUT / 'thd7x-engine.wasm'
-subprocess.run(CC + ['-O2', '-mexec-model=reactor', *objs, '-o', str(wasm), '-lm'], check=True)
+# -s: no debug sections, so no build-machine paths (source and libc directories) end up in the published page
+subprocess.run(CC + ['-O2', '-s', '-mexec-model=reactor', *objs, '-o', str(wasm), '-lm'], check=True)
 b64 = base64.b64encode(wasm.read_bytes()).decode()
 worker = (HERE / 'worker.js').read_text().replace('/*WASM*/', b64)
 (OUT / 'thd7x-worker.js').write_text(worker)
