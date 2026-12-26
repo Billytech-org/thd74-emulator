@@ -738,7 +738,7 @@ class Radio:
                           "mic_samples": self.mic.samples if run and self.mic else 0},
                 "images": [{"name": n, "label": LABELS.get(n, n), "kind": KINDS.get(n, ""),
                             "imported": n in KINDS} for n in self.images],
-                "platform": sys.platform, "importer": IMPORT.state()}
+                "platform": sys.platform, "radio": RADIO, "importer": IMPORT.state()}
 
 
 class Importer:
