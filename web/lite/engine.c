@@ -12,6 +12,7 @@
 void shim_input_key(int qcode, bool down);
 void thd74_dsp_lite_poll(void);
 extern int thd74_dsp_lite_share;
+extern int thd74_dsp_lite_remote;
 extern void (*thd74_dsp_lite_audio)(const int32_t *frame);
 
 /* speaker channel (frame[0]) as s16 at 48 kHz, for the worker */
@@ -89,7 +90,8 @@ int X(e_load)(uint8_t *image, uint32_t size, int machine, int dsp)
         shim_global_set("thd74-dsp.sim=on");
         shim_global_set("thd74-dsp.audio-out-gate=on");
         shim_set_poll(thd74_dsp_lite_poll);
-        thd74_dsp_lite_audio = lite_audio;
+        if (dsp == 2) thd74_dsp_lite_remote = 1;        /* the DSP in a second worker */
+        else thd74_dsp_lite_audio = lite_audio;
     }
     ain_r = ain_w;
     flash = image;
@@ -186,3 +188,266 @@ uint32_t X(e_flash_size)(void) { return flash_size; }
 int X(e_flash_dirty)(void) { int d = flash_blk && flash_blk->dirty; if (flash_blk) flash_blk->dirty = false; return d; }
 
 char *X(e_out)(void) { outbuf[outlen] = 0; outlen = 0; return outbuf; }
+
+/*
+ * ---- the ARM side of the remote DSP (thd74_dsp.c, thd74_dsp_lite_remote): the worker moves the messages ----
+ * e_load(..., dsp = 2) makes the machine with a remote DSP: no DSP here, its windows travel as messages.
+ */
+extern int thd74_dsp_lite_remote;
+uint8_t *thd74_dsp_remote_out(size_t *len);
+void thd74_dsp_remote_sent(void);
+void thd74_dsp_remote_in(const uint8_t *p, size_t n);
+uint64_t thd74_dsp_remote_given(void);
+static size_t rm_len;
+void X(e_set_dsp_remote)(int on) { thd74_dsp_lite_remote = on; }
+/* the next message for the DSP worker (pointer; e_dsp_out_len bytes), 0 = none due */
+uint8_t *X(e_dsp_out)(void) { uint8_t *p = thd74_dsp_remote_out(&rm_len); return rm_len ? p : NULL; }
+uint32_t X(e_dsp_out_len)(void) { return rm_len; }
+void X(e_dsp_sent)(void) { thd74_dsp_remote_sent(); rm_len = 0; }
+void X(e_dsp_in)(uint8_t *p, uint32_t n) { thd74_dsp_remote_in(p, n); }
+double X(e_dsp_given_ms)(void) { return thd74_dsp_remote_given() / 288000.0; }
+
+/*
+ * ---- the DSP side (a second worker): the C674x and its megamodule devices alone, as emu/c6x/dsprun, fed by
+ * the ARM side's messages. Its RAM: L2 (also at its local address) and its own copies of the windows. ----
+ */
+#include "c6x_dsp.h"
+#undef X
+#define X(name) __attribute__((export_name(#name))) name
+#define DW_HZ      288000000ull
+#define DW_CHIPSIG 0x01C14174u
+#define DW_NWIN    4
+static const struct { uint32_t base, size; } dw_win[DW_NWIN] = {      /* as rm_win in thd74_dsp.c */
+    { 0x80000000u, 0x20000 }, { 0xC2000000u, 0xA0000 }, { 0xC2A00000u, 0x10000 }, { 0xC3B20000u, 0x10000 },
+};
+static C6xDsp *dw;
+static uint8_t *dw_l2, *dw_mem[DW_NWIN], *dw_sh[DW_NWIN];
+static bool dw_run, dw_spk = true;
+static uint32_t dw_chipsig, dw_inbox;
+static uint64_t dw_target, dw_given, dw_base, dw_ext_reads;
+static int32_t dw_frame[4];
+static uint8_t *dw_out;
+static size_t dw_on, dw_cap;
+
+static void dw_put(const void *p, size_t n)
+{
+    if (dw_on + n > dw_cap) {
+        dw_cap = MAX(dw_cap * 2, dw_on + n + 65536);
+        dw_out = g_realloc(dw_out, dw_cap);
+    }
+    memcpy(dw_out + dw_on, p, n);
+    dw_on += n;
+}
+static void dw_u32(char t, uint32_t v) { dw_put(&t, 1); dw_put(&v, 4); }
+
+/* as sim_chipsig: every 1 written to bit 2, 3 or 4 is a DSP event, whoever writes it */
+static void dw_set(uint32_t v)
+{
+    dw_chipsig |= v & 0x1F;
+    if (v & 4) dw_inbox |= 1;
+    if (v & 8) dw_inbox |= 2;
+    if (v & 16) dw_inbox |= 4;
+}
+static uint32_t dw_ext_read(void *o, uint32_t a, int size)
+{
+    (void)o; (void)size;
+    if (a == DW_CHIPSIG || a == DW_CHIPSIG + 4) return dw_chipsig;
+    dw_ext_reads++;                       /* a device the DSP side does not have: reads 0 */
+    return 0;
+}
+static void dw_ext_write(void *o, uint32_t a, uint32_t v, int size)
+{
+    (void)o;
+    if (a == DW_CHIPSIG) {
+        dw_set(v);
+        dw_u32('S', v & 0x1F);
+        return;
+    }
+    if (a == DW_CHIPSIG + 4) {
+        dw_chipsig &= ~(v & 0x1F);
+        dw_u32('C', v & 0x1F);
+        return;
+    }
+    uint32_t sz = size;
+    dw_u32('W', a);                         /* to the ARM side's memory or device */
+    dw_put(&sz, 4);
+    dw_put(&v, 4);
+}
+static uint32_t dw_audio_in(void *o, int slot, int ser)
+{
+    int16_t x;
+    (void)o;
+    return ser == 0 && slot == 0 && lite_audio_in(&x) ? (uint32_t)(int32_t)x << 16 : 0;
+}
+static void dw_audio_out(void *o, int slot, int ser, uint32_t v)
+{
+    (void)o;
+    if (slot > 1 || !dw->mcasp.ntx) return;
+    int i = ser == dw->mcasp.tx_ser[0] ? 0 : 1;
+    dw_frame[i * 2 + slot] = (int32_t)v;
+    if (ser == dw->mcasp.tx_ser[dw->mcasp.ntx - 1] && slot == dw->mcasp.nslots - 1) {
+        if (!dw_spk) dw_frame[0] = 0;        /* the AF amplifier is off or muted */
+        lite_audio(dw_frame);
+        memset(dw_frame, 0, sizeof(dw_frame));
+    }
+}
+static void dw_log(void *o, const char *m) { (void)o; (void)m; }
+
+/* a message from the ARM side (p, n: copied to e_alloc memory by the worker); returns 0 ok */
+int X(e_dspw_in)(const uint8_t *p, uint32_t n)
+{
+    const uint8_t *e = p + n;
+    uint32_t a, v, len;
+    while (p < e) {
+        char t = *p++;
+        switch (t) {
+        case 'R':
+            memcpy(&a, p, 4);
+            memcpy(&dw_chipsig, p + 4, 4);
+            p += 8;
+            if (!dw) {
+                uint32_t ram[2 + DW_NWIN][2] = { { 0x11800000u, 0x40000 }, { 0x00800000u, 0x40000 } };
+                uint8_t *host[2 + DW_NWIN];
+                C6xDspHooks h = { .ext_read = dw_ext_read, .ext_write = dw_ext_write, .audio_in = dw_audio_in,
+                                  .audio_out = dw_audio_out, .log = dw_log };
+                dw_l2 = g_malloc0(0x40000);
+                host[0] = host[1] = dw_l2;
+                for (int w = 0; w < DW_NWIN; w++) {
+                    dw_mem[w] = g_malloc0(dw_win[w].size);
+                    dw_sh[w] = g_malloc0(dw_win[w].size);
+                    ram[2 + w][0] = dw_win[w].base;
+                    ram[2 + w][1] = dw_win[w].size;
+                    host[2 + w] = dw_mem[w];
+                }
+                dw = g_new0(C6xDsp, 1);
+                c6x_dsp_init(dw, &h, DW_HZ, (const uint32_t (*)[2])ram, host, 2 + DW_NWIN);
+            }
+            memcpy(dw_l2, p, 0x40000);
+            p += 0x40000;
+            for (int w = 0; w < DW_NWIN; w++) {
+                memcpy(dw_mem[w], p, dw_win[w].size);
+                memcpy(dw_sh[w], p, dw_win[w].size);
+                p += dw_win[w].size;
+            }
+            c6x_dsp_reset(dw, a);
+            dw_inbox = 0;
+            dw_base = dw->cpu.cycle;        /* the ARM's DSP time starts at 0 here: the cycle count runs on */
+            dw_target = dw->cpu.cycle;
+            dw_run = true;
+            break;
+        case 'H':
+            dw_run = false;
+            break;
+        case 'M':
+            memcpy(&a, p, 4);
+            memcpy(&len, p + 4, 4);
+            p += 8;
+            for (int w = 0; w < DW_NWIN; w++) {
+                if (a - dw_win[w].base < dw_win[w].size) {
+                    memcpy(dw_mem[w] + (a - dw_win[w].base), p, len);
+                    memcpy(dw_sh[w] + (a - dw_win[w].base), p, len);
+                }
+            }
+            p += len;
+            break;
+        case 'S':
+            memcpy(&v, p, 4);
+            p += 4;
+            dw_set(v);
+            break;
+        case 'C':
+            memcpy(&v, p, 4);
+            p += 4;
+            dw_chipsig &= ~(v & 0x1F);
+            break;
+        case 'T': {
+            uint64_t tg;
+            memcpy(&tg, p, 8);
+            dw_spk = p[8];
+            p += 9;
+            dw_target = tg + dw_base + dw_given;
+            break;
+        }
+        default:
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static void dw_events(void)
+{
+    uint32_t in = dw_inbox;
+    dw_inbox = 0;
+    if (in & 1) c6x_dsp_event(dw, C6X_DSP_EVT_CHIPINT2);
+    if (in & 2) c6x_dsp_event(dw, C6X_DSP_EVT_CHIPINT3);
+    if (in & 4) c674x_set_irq(&dw->cpu, 1, 1);
+}
+
+/*
+ * run to the ARM's time, at most `max_ms` of DSP time in this call (the rest of a lag over 100 ms is given up,
+ * as the threaded build does). Returns the DSP ms still to run (0 = caught up).
+ */
+double X(e_dspw_run)(double max_ms)
+{
+    if (!dw || !dw_run) return 0;
+    uint64_t lim = DW_HZ / 10;
+    if (dw_target > dw->cpu.cycle + lim) {
+        uint64_t give = dw_target - dw->cpu.cycle - lim / 2;
+        dw_given += give;
+        dw_target -= give;
+    }
+    uint64_t end = dw->cpu.cycle + (uint64_t)(max_ms * (DW_HZ / 1000));
+    if (end > dw_target) end = dw_target;
+    while (dw->cpu.cycle < end && !dw->cpu.halted) {
+        dw_events();
+        c6x_dsp_run(dw, MIN(end - dw->cpu.cycle, DW_HZ / 4000));
+    }
+    dw_events();
+    return dw_target > dw->cpu.cycle ? (dw_target - dw->cpu.cycle) / (DW_HZ / 1000.0) : 0;
+}
+
+/* the reply: the DSP's memory changes, then its CHIPSIG and device writes in order, then 'Q' */
+uint8_t *X(e_dspw_out)(void)
+{
+    static uint8_t *msg;
+    static size_t cap;
+    size_t ops = dw_on, need;
+    uint8_t *saved = NULL;
+    if (ops) { saved = g_malloc(ops); memcpy(saved, dw_out, ops); }
+    dw_on = 0;
+    for (int w = 0; dw && w < DW_NWIN; w++) {
+        uint8_t *live = dw_mem[w], *sh = dw_sh[w];
+        uint32_t n = dw_win[w].size, i = 0, j, a, len;
+        while (i < n) {
+            uint64_t x, y;
+            memcpy(&x, live + i, 8);
+            memcpy(&y, sh + i, 8);
+            if (!(i & 7) && x == y) { i += 8; continue; }
+            if (live[i] == sh[i]) { i++; continue; }
+            for (j = i + 1; j < n && (live[j] != sh[j] || (j + 1 < n && live[j + 1] != sh[j + 1])); j++) {}
+            len = j - i;
+            a = dw_win[w].base + i;
+            dw_u32('M', a);
+            dw_put(&len, 4);
+            memcpy(sh + i, live + i, len);
+            dw_put(sh + i, len);
+            i = j;
+        }
+    }
+    if (ops) { dw_put(saved, ops); g_free(saved); }
+    char q = 'Q';
+    uint64_t cyc = dw ? dw->cpu.cycle : 0, gv = dw_given;
+    dw_put(&q, 1);
+    dw_put(&cyc, 8);
+    dw_put(&gv, 8);
+    need = dw_on;
+    if (need > cap) { cap = need + 65536; msg = g_realloc(msg, cap); }
+    memcpy(msg, dw_out, need);
+    rm_len = need;
+    dw_on = 0;
+    return msg;
+}
+uint32_t X(e_dspw_out_len)(void) { return rm_len; }
+double X(e_dspw_cycle)(void) { return dw ? (double)dw->cpu.cycle : 0; }
+double X(e_dspw_ext_reads)(void) { return (double)dw_ext_reads; }

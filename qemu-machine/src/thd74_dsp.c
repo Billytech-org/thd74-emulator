@@ -1367,9 +1367,213 @@ static int split_setup(uint32_t (*ram)[2], uint8_t **host, int n)
     return n;
 }
 
+/*
+ * Remote DSP (web: the DSP runs in a second worker, no shared memory). Set by the engine before the
+ * machine is made. The DSP's windows (DSPLINK_WIN: shared RAM, its program's DDR window, two DDR pages
+ * it reads) are compared with a shadow copy and the changed bytes go to the DSP side as messages, one in
+ * flight at a time: e_dsp_out (this side) -> worker -> e_dspw_in (the DSP side) -> e_dspw_out -> e_dsp_in.
+ * Records: 'R' u32 entry, u32 chipsig, L2 + windows; 'H' held in reset; 'M' u32 addr, u32 len, bytes;
+ * 'S' / 'C' u32 CHIPSIG bits set / cleared; 'T' u64 DSP cycle to run to, u8 speaker on; from the DSP
+ * also 'W' u32 addr, u32 size, u32 value (a write outside the windows) and 'Q' u64 cycle, u64 cycles given up.
+ * A byte both sides changed keeps the ARM's value (the ARM's change is the later one in guest time).
+ */
+int thd74_dsp_lite_remote;
+#define RM_NWIN 4
+static const struct { uint32_t base, size; } rm_win[RM_NWIN] = {
+    { THD74_SHRAM_BASE, 0x20000 }, { 0xC2000000u, 0xA0000 }, { 0xC2A00000u, 0x10000 }, { 0xC3B20000u, 0x10000 },
+};
+static struct {
+    DspState *s;
+    uint8_t *arm[RM_NWIN], *shadow[RM_NWIN];
+    uint8_t *out;
+    size_t on, cap;
+    bool inflight, dirty;
+    int64_t t0, last;            /* virtual ns of the reset release, of the last message */
+    uint64_t sent, bytes_out, bytes_in, conflicts, given;
+} rm;
+
+static void rm_put(const void *p, size_t n)
+{
+    if (rm.on + n > rm.cap) {
+        rm.cap = MAX(rm.cap * 2, rm.on + n + 65536);
+        rm.out = g_realloc(rm.out, rm.cap);
+    }
+    memcpy(rm.out + rm.on, p, n);
+    rm.on += n;
+}
+static void rm_u32(char type, uint32_t v)
+{
+    rm_put(&type, 1);
+    rm_put(&v, 4);
+}
+
+static void rm_start(DspState *s, uint32_t entry)
+{
+    uint32_t sz;
+    uint8_t *l2 = sim_ram(THD74_DSPL2_BASE, &sz);
+    rm.s = s;
+    lite_dsp = s;
+    for (int w = 0; w < RM_NWIN; w++) {
+        if (!rm.arm[w]) {
+            uint32_t base = rm_win[w].base >= THD74_DDR_BASE ? THD74_DDR_BASE : rm_win[w].base;
+            rm.arm[w] = sim_ram(base, &sz) + (rm_win[w].base - base);
+            rm.shadow[w] = g_malloc(rm_win[w].size);
+        }
+        memcpy(rm.shadow[w], rm.arm[w], rm_win[w].size);
+    }
+    rm_u32('R', entry);
+    rm_put(&s->chipsig, 4);
+    rm_put(l2, 0x40000);
+    for (int w = 0; w < RM_NWIN; w++) {
+        rm_put(rm.shadow[w], rm_win[w].size);
+    }
+    rm.t0 = now_ns();
+    rm.dirty = true;
+}
+
+static void rm_diffs(void)
+{
+    for (int w = 0; w < RM_NWIN; w++) {
+        uint8_t *live = rm.arm[w], *sh = rm.shadow[w];
+        uint32_t n = rm_win[w].size, i = 0, j, a, len;
+        while (i < n) {
+            uint64_t x, y;
+            memcpy(&x, live + i, 8);
+            memcpy(&y, sh + i, 8);
+            if (!(i & 7) && x == y) {
+                i += 8;
+                continue;
+            }
+            if (live[i] == sh[i]) {
+                i++;
+                continue;
+            }
+            for (j = i + 1; j < n && (live[j] != sh[j] || (j + 1 < n && live[j + 1] != sh[j + 1])); j++) {
+            }
+            len = j - i;
+            a = rm_win[w].base + i;
+            rm_u32('M', a);
+            rm_put(&len, 4);
+            memcpy(sh + i, live + i, len);
+            rm_put(sh + i, len);
+            rm.bytes_out += len;
+            i = j;
+        }
+    }
+}
+
+/*
+ * The message for the DSP side, made when the worker takes it (so that every memory change made before a
+ * CHIPSIG write is in the same message as the write): NULL when one is in flight or nothing is due yet.
+ * The caller copies rm.on bytes, then calls thd74_dsp_remote_sent.
+ */
+uint8_t *thd74_dsp_remote_out(size_t *len)
+{
+    int64_t now = now_ns();
+    DspState *s = rm.s;
+
+    *len = 0;
+    if (rm.inflight || !s) {
+        return NULL;
+    }
+    if (s->running && (rm.dirty || now - rm.last >= 5 * SCALE_MS)) {
+        uint64_t target = muldiv64(MAX(now - rm.t0, 0), DSP_HZ, NANOSECONDS_PER_SECOND);
+        uint8_t spk = !s->aout_gate || qatomic_read(&thd74_speaker_on);
+        char t = 'T';
+        rm_diffs();
+        rm_put(&t, 1);
+        rm_put(&target, 8);
+        rm_put(&spk, 1);
+    }
+    if (!rm.on) {
+        return NULL;
+    }
+    rm.inflight = true;
+    rm.last = now;
+    rm.dirty = false;
+    rm.sent++;
+    *len = rm.on;
+    return rm.out;
+}
+void thd74_dsp_remote_sent(void)
+{
+    rm.on = 0;
+}
+
+/* the DSP side's reply: apply it; the next message may go */
+void thd74_dsp_remote_in(const uint8_t *p, size_t n)
+{
+    DspState *s = rm.s;
+    const uint8_t *e = p + n;
+    uint32_t a, v, len, sz;
+
+    rm.inflight = false;
+    while (s && p < e) {
+        char t = *p++;
+        switch (t) {
+        case 'M':
+            memcpy(&a, p, 4);
+            memcpy(&len, p + 4, 4);
+            p += 8;
+            for (int w = 0; w < RM_NWIN; w++) {
+                if (a - rm_win[w].base < rm_win[w].size) {
+                    uint32_t o = a - rm_win[w].base;
+                    for (uint32_t k = 0; k < len; k++) {
+                        if (rm.arm[w][o + k] != rm.shadow[w][o + k]) {
+                            rm.conflicts++;         /* the ARM wrote it since: keep the ARM's */
+                        } else {
+                            rm.arm[w][o + k] = p[k];
+                        }
+                        rm.shadow[w][o + k] = p[k];
+                    }
+                }
+            }
+            rm.bytes_in += len;
+            p += len;
+            break;
+        case 'W':
+            memcpy(&a, p, 4);
+            memcpy(&sz, p + 4, 4);
+            memcpy(&v, p + 8, 4);
+            p += 12;
+            address_space_write(&address_space_memory, a, MEMTXATTRS_UNSPECIFIED, &v, sz);
+            break;
+        case 'S':
+            memcpy(&v, p, 4);
+            p += 4;
+            s->chipsig |= v & 0x1F;
+            dsp_update(s);
+            rm.dirty = true;
+            break;
+        case 'C':
+            memcpy(&v, p, 4);
+            p += 4;
+            s->chipsig &= ~(v & 0x1F);
+            dsp_update(s);
+            break;
+        case 'Q':
+            memcpy(&rm.given, p + 8, 8);
+            p += 16;
+            break;
+        default:
+            error_report("thd74-dsp: remote: bad record %d", t);
+            return;
+        }
+    }
+}
+
+uint64_t thd74_dsp_remote_given(void)
+{
+    return rm.given;
+}
+
 void thd74_dsp_lite_poll(void)
 {
     DspState *s = lite_dsp;
+
+    if (thd74_dsp_lite_remote) {
+        return;                                 /* the worker moves the messages (thd74_dsp_remote_out) */
+    }
 
     if (!s) {
         return;
@@ -1399,6 +1603,12 @@ void thd74_dsp_lite_poll(void)
 static void sim_start(DspState *s)
 {
     uint32_t entry = rd32(HOST1CFG);
+#ifdef THD7X_LITE
+    if (thd74_dsp_lite_remote) {
+        rm_start(s, entry ? entry : THD74_DSPL2_BASE);
+        return;
+    }
+#endif
 
     if (!s->core) {
         static const hwaddr bases[] = { THD74_DSPL2_BASE, THD74_SHRAM_BASE, THD74_DDR_BASE };
@@ -1459,6 +1669,15 @@ static void sim_start(DspState *s)
 
 static void sim_hold(DspState *s)
 {
+#ifdef THD7X_LITE
+    if (thd74_dsp_lite_remote) {
+        if (rm.s) {
+            char h = 'H';
+            rm_put(&h, 1);
+        }
+        return;
+    }
+#endif
     if (s->core) {
         qatomic_set(&s->sim_req, 2);
         qemu_sem_post(&s->sim_sem);
@@ -1629,6 +1848,20 @@ static void dsp_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
     DspState *s = opaque;
 
     if (s->sim) {
+#ifdef THD7X_LITE
+        if (thd74_dsp_lite_remote && s->running && rm.s) {
+            if (off == 0) {
+                s->chipsig |= val & 0x1F;
+                rm_u32('S', val & 0x1F);
+                rm.dirty = true;
+            } else {
+                s->chipsig &= ~(val & 0x1F);
+                rm_u32('C', val & 0x1F);
+            }
+            dsp_update(s);
+            return;
+        }
+#endif
         if (off == 0) {
             if (s->core && s->running) {
                 sim_chipsig(s, val, false);
