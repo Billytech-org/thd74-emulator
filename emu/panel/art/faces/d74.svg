@@ -1,0 +1,360 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 836 1592" width="836" height="1592">
+<!-- SPDX-License-Identifier: MIT. Original drawing (build_faces.py). No photo, no maker's logo. -->
+<g transform="scale(2) translate(15 -40)"><defs><linearGradient id="gCase" x1="0" x2="1" y1="0" y2="0"><stop offset="0" style="stop-color:color-mix(in srgb,var(--case,#222427) 55%,black)"/><stop offset="0.05" style="stop-color:color-mix(in srgb,var(--case,#222427) 86%,white)"/><stop offset="0.13" style="stop-color:var(--case,#222427)"/><stop offset="0.5" style="stop-color:color-mix(in srgb,var(--case,#222427) 96%,white)"/><stop offset="0.87" style="stop-color:var(--case,#222427)"/><stop offset="0.95" style="stop-color:color-mix(in srgb,var(--case,#222427) 91%,white)"/><stop offset="1" style="stop-color:color-mix(in srgb,var(--case,#222427) 50%,black)"/></linearGradient><linearGradient id="gFall" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".07"/><stop offset=".25" stop-color="#fff" stop-opacity="0"/><stop offset=".8" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".45"/></linearGradient><linearGradient id="gKey" x1="0" x2="0" y1="0" y2="1"><stop offset="0" style="stop-color:color-mix(in srgb,var(--key,#17181a) 87%,white)"/><stop offset="0.18" style="stop-color:color-mix(in srgb,var(--key,#17181a) 96%,white)"/><stop offset="1" style="stop-color:color-mix(in srgb,var(--key,#17181a) 75%,black)"/></linearGradient><linearGradient id="gKnob" x1="0" x2="1" y1="0" y2="0"><stop offset="0" style="stop-color:color-mix(in srgb,var(--case,#222427) 35%,black)"/><stop offset="0.28" style="stop-color:color-mix(in srgb,var(--case,#222427) 80%,white)"/><stop offset="0.45" style="stop-color:color-mix(in srgb,var(--case,#222427) 95%,white)"/><stop offset="0.8" style="stop-color:color-mix(in srgb,var(--case,#222427) 65%,black)"/><stop offset="1" style="stop-color:color-mix(in srgb,var(--case,#222427) 30%,black)"/></linearGradient><linearGradient id="gGlass" x1="0" x2="1" y1="0" y2="1"><stop offset="0" style="stop-color:color-mix(in srgb,var(--glass,#08090c) 91%,white)"/><stop offset="0.35" style="stop-color:color-mix(in srgb,var(--glass,#08090c) 98%,white)"/><stop offset="0.36" style="stop-color:var(--glass,#08090c)"/><stop offset="1" style="stop-color:var(--glass,#08090c)"/></linearGradient><radialGradient id="gRing" cx=".5" cy=".35" r=".75"><stop offset="0" style="stop-color:color-mix(in srgb,var(--key,#17181a) 80%,white)"/><stop offset="0.6" style="stop-color:color-mix(in srgb,var(--key,#17181a) 94%,white)"/><stop offset="1" style="stop-color:color-mix(in srgb,var(--key,#17181a) 80%,black)"/></radialGradient><linearGradient id="gTrim" x1="0" x2="1" y1="0" y2="1"><stop offset="0" style="stop-color:color-mix(in srgb,var(--trim,#7c2a26) 55%,white)"/><stop offset="0.4" style="stop-color:var(--trim,#7c2a26)"/><stop offset="0.75" style="stop-color:color-mix(in srgb,var(--trim,#7c2a26) 55%,black)"/><stop offset="1" style="stop-color:color-mix(in srgb,var(--trim,#7c2a26) 85%,white)"/></linearGradient><filter id="fGrain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="2" seed="4"/><feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .13 -.02"/><feComposite in2="SourceGraphic" operator="in"/></filter><filter id="fDrop" x="-15%" y="-8%" width="130%" height="120%"><feDropShadow dx="0" dy="7" stdDeviation="8" flood-color="#000" flood-opacity=".55"/></filter><pattern id="pDia" width="12" height="12" patternUnits="userSpaceOnUse"><path d="M6 0L12 6L6 12L0 6Z" fill="none" stroke="#fff" stroke-opacity=".045" stroke-width=".9"/></pattern></defs>
+<rect x="69" y="20" width="83" height="136" rx="0" style="fill:url(#gKnob);stroke:#000;stroke-width:0.8;" />
+<path d="M82.28 20V72C82.28 92 85.28 100 86.28 100C87.28 100 90.28 92 90.28 72V20Z" style="fill:#000;" opacity=".38"/>
+<path d="M122.12 20V72C122.12 92 125.12 100 126.12 100C127.12 100 130.12 92 130.12 72V20Z" style="fill:#000;" opacity=".38"/>
+<path d="M237 152L238 118L242 115H333L337 118L338 152L334 156H241Z" style="fill:url(#gKnob);stroke:#000;stroke-width:0.8;" />
+<rect x="239.349" y="118" width="1.4" height="34" rx="1.2" style="fill:#000;" opacity=".5"/>
+<rect x="240.749" y="118" width="0.9" height="34" rx="0.4" style="fill:#fff;" opacity=".13"/>
+<rect x="245.516" y="118" width="3.66292" height="34" rx="1.2" style="fill:#000;" opacity=".5"/>
+<rect x="249.179" y="118" width="0.9" height="34" rx="0.4" style="fill:#fff;" opacity=".13"/>
+<rect x="257.864" y="118" width="5.42651" height="34" rx="1.2" style="fill:#000;" opacity=".5"/>
+<rect x="263.29" y="118" width="0.9" height="34" rx="0.4" style="fill:#fff;" opacity=".13"/>
+<rect x="274.57" y="118" width="6.3784" height="34" rx="1.2" style="fill:#000;" opacity=".5"/>
+<rect x="280.948" y="118" width="0.9" height="34" rx="0.4" style="fill:#fff;" opacity=".13"/>
+<rect x="293.135" y="118" width="6.37621" height="34" rx="1.2" style="fill:#000;" opacity=".5"/>
+<rect x="299.511" y="118" width="0.9" height="34" rx="0.4" style="fill:#fff;" opacity=".13"/>
+<rect x="310.783" y="118" width="5.42026" height="34" rx="1.2" style="fill:#000;" opacity=".5"/>
+<rect x="316.203" y="118" width="0.9" height="34" rx="0.4" style="fill:#fff;" opacity=".13"/>
+<rect x="324.873" y="118" width="3.65354" height="34" rx="1.2" style="fill:#000;" opacity=".5"/>
+<rect x="328.527" y="118" width="0.9" height="34" rx="0.4" style="fill:#fff;" opacity=".13"/>
+<rect x="333.268" y="118" width="1.4" height="34" rx="1.2" style="fill:#000;" opacity=".5"/>
+<rect x="334.668" y="118" width="0.9" height="34" rx="0.4" style="fill:#fff;" opacity=".13"/>
+<rect x="252.5" y="117" width="4.2" height="36" rx="1" style="fill:var(--mark,#d8452e);" />
+<rect x="258" y="106" width="58" height="11" rx="1" style="fill:color-mix(in srgb,var(--case,#222427) 40%,black);" />
+<path d="M255 109V63L259 58H315L319 63V109Z" style="fill:url(#gKnob);stroke:#000;stroke-width:0.8;" />
+<rect x="253.5" y="68" width="67" height="32" rx="1.5" style="fill:color-mix(in srgb,var(--case,#222427) 55%,black);" />
+<path d="M253.88 71L254.18 68.6L254.48 71L254.18 73.2Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M253.88 76.2L254.18 73.8L254.48 76.2L254.18 78.4Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M253.88 81.4L254.18 79L254.48 81.4L254.18 83.6Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M253.88 86.6L254.18 84.2L254.48 86.6L254.18 88.8Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M253.88 91.8L254.18 89.4L254.48 91.8L254.18 94Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M253.88 97L254.18 94.6L254.48 97L254.18 99.2Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M255.07 71L255.99 68.6L256.91 71L255.99 73.2Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M255.07 76.2L255.99 73.8L256.91 76.2L255.99 78.4Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M255.07 81.4L255.99 79L256.91 81.4L255.99 83.6Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M255.07 86.6L255.99 84.2L256.91 86.6L255.99 88.8Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M255.07 91.8L255.99 89.4L256.91 91.8L255.99 94Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M255.07 97L255.99 94.6L256.91 97L255.99 99.2Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M258.13 71L259.64 68.6L261.15 71L259.64 73.2Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M258.13 76.2L259.64 73.8L261.15 76.2L259.64 78.4Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M258.13 81.4L259.64 79L261.15 81.4L259.64 83.6Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M258.13 86.6L259.64 84.2L261.15 86.6L259.64 88.8Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M258.13 91.8L259.64 89.4L261.15 91.8L259.64 94Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M258.13 97L259.64 94.6L261.15 97L259.64 99.2Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M262.91 71L264.92 68.6L266.93 71L264.92 73.2Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M262.91 76.2L264.92 73.8L266.93 76.2L264.92 78.4Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M262.91 81.4L264.92 79L266.93 81.4L264.92 83.6Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M262.91 86.6L264.92 84.2L266.93 86.6L264.92 88.8Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M262.91 91.8L264.92 89.4L266.93 91.8L264.92 94Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M262.91 97L264.92 94.6L266.93 97L264.92 99.2Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M269.12 71L271.51 68.6L273.89 71L271.51 73.2Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M269.12 76.2L271.51 73.8L273.89 76.2L271.51 78.4Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M269.12 81.4L271.51 79L273.89 81.4L271.51 83.6Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M269.12 86.6L271.51 84.2L273.89 86.6L271.51 88.8Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M269.12 91.8L271.51 89.4L273.89 91.8L271.51 94Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M269.12 97L271.51 94.6L273.89 97L271.51 99.2Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M276.40 71L279.02 68.6L281.64 71L279.02 73.2Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M276.40 76.2L279.02 73.8L281.64 76.2L279.02 78.4Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M276.40 81.4L279.02 79L281.64 81.4L279.02 83.6Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M276.40 86.6L279.02 84.2L281.64 86.6L279.02 88.8Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M276.40 91.8L279.02 89.4L281.64 91.8L279.02 94Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M276.40 97L279.02 94.6L281.64 97L279.02 99.2Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M284.30 71L287.00 68.6L289.70 71L287.00 73.2Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M284.30 76.2L287.00 73.8L289.70 76.2L287.00 78.4Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M284.30 81.4L287.00 79L289.70 81.4L287.00 83.6Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M284.30 86.6L287.00 84.2L289.70 86.6L287.00 88.8Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M284.30 91.8L287.00 89.4L289.70 91.8L287.00 94Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M284.30 97L287.00 94.6L289.70 97L287.00 99.2Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M292.36 71L294.98 68.6L297.60 71L294.98 73.2Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M292.36 76.2L294.98 73.8L297.60 76.2L294.98 78.4Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M292.36 81.4L294.98 79L297.60 81.4L294.98 83.6Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M292.36 86.6L294.98 84.2L297.60 86.6L294.98 88.8Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M292.36 91.8L294.98 89.4L297.60 91.8L294.98 94Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M292.36 97L294.98 94.6L297.60 97L294.98 99.2Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M300.11 71L302.49 68.6L304.88 71L302.49 73.2Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M300.11 76.2L302.49 73.8L304.88 76.2L302.49 78.4Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M300.11 81.4L302.49 79L304.88 81.4L302.49 83.6Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M300.11 86.6L302.49 84.2L304.88 86.6L302.49 88.8Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M300.11 91.8L302.49 89.4L304.88 91.8L302.49 94Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M300.11 97L302.49 94.6L304.88 97L302.49 99.2Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M307.07 71L309.08 68.6L311.09 71L309.08 73.2Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M307.07 76.2L309.08 73.8L311.09 76.2L309.08 78.4Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M307.07 81.4L309.08 79L311.09 81.4L309.08 83.6Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M307.07 86.6L309.08 84.2L311.09 86.6L309.08 88.8Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M307.07 91.8L309.08 89.4L311.09 91.8L309.08 94Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M307.07 97L309.08 94.6L311.09 97L309.08 99.2Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M312.85 71L314.36 68.6L315.87 71L314.36 73.2Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M312.85 76.2L314.36 73.8L315.87 76.2L314.36 78.4Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M312.85 81.4L314.36 79L315.87 81.4L314.36 83.6Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M312.85 86.6L314.36 84.2L315.87 86.6L314.36 88.8Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M312.85 91.8L314.36 89.4L315.87 91.8L314.36 94Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M312.85 97L314.36 94.6L315.87 97L314.36 99.2Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M317.09 71L318.01 68.6L318.93 71L318.01 73.2Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M317.09 76.2L318.01 73.8L318.93 76.2L318.01 78.4Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M317.09 81.4L318.01 79L318.93 81.4L318.01 83.6Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M317.09 86.6L318.01 84.2L318.93 86.6L318.01 88.8Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M317.09 91.8L318.01 89.4L318.93 91.8L318.01 94Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M317.09 97L318.01 94.6L318.93 97L318.01 99.2Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M319.52 71L319.82 68.6L320.12 71L319.82 73.2Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M319.52 76.2L319.82 73.8L320.12 76.2L319.82 78.4Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M319.52 81.4L319.82 79L320.12 81.4L319.82 83.6Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M319.52 86.6L319.82 84.2L320.12 86.6L319.82 88.8Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M319.52 91.8L319.82 89.4L320.12 91.8L319.82 94Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<path d="M319.52 97L319.82 94.6L320.12 97L319.82 99.2Z" style="fill:color-mix(in srgb,var(--case,#222427) 84%,white);" opacity=".75"/>
+<rect x="17" y="239" width="12" height="137" rx="3" style="fill:url(#gKnob);stroke:#000;stroke-width:0.8;" />
+<rect x="18" y="264.4" width="9" height="4" rx="1.8" style="fill:color-mix(in srgb,var(--case,#222427) 83%,white);stroke:#000;stroke-width:0.4;" />
+<rect x="18" y="284.95" width="9" height="4" rx="1.8" style="fill:color-mix(in srgb,var(--case,#222427) 83%,white);stroke:#000;stroke-width:0.4;" />
+<rect x="18" y="305.5" width="9" height="4" rx="1.8" style="fill:color-mix(in srgb,var(--case,#222427) 83%,white);stroke:#000;stroke-width:0.4;" />
+<rect x="18" y="326.05" width="9" height="4" rx="1.8" style="fill:color-mix(in srgb,var(--case,#222427) 83%,white);stroke:#000;stroke-width:0.4;" />
+<rect x="18" y="346.6" width="9" height="4" rx="1.8" style="fill:color-mix(in srgb,var(--case,#222427) 83%,white);stroke:#000;stroke-width:0.4;" />
+<rect x="17" y="415" width="12" height="47" rx="3" style="fill:url(#gKnob);stroke:#000;stroke-width:0.8;" />
+<rect x="356" y="287" width="12" height="60" rx="3" style="fill:url(#gKnob);stroke:#000;stroke-width:0.8;" />
+<path d="M61 153H324.2L329.2 160Q345.2 163 352.2 181L359.2 193V640L352.7 650V802Q352.2 830 325.2 830H60Q33 830 32.5 802V650L26 640V193L33 181Q40 163 56 160Z" style="fill:url(#gCase);stroke:#000;stroke-width:1;" filter="url(#fDrop)"/>
+<path d="M61 153H324.2L329.2 160Q345.2 163 352.2 181L359.2 193V640L352.7 650V802Q352.2 830 325.2 830H60Q33 830 32.5 802V650L26 640V193L33 181Q40 163 56 160Z" style="fill:#fff;" filter="url(#fGrain)"/>
+<path d="M61 153H324.2L329.2 160Q345.2 163 352.2 181L359.2 193V640L352.7 650V802Q352.2 830 325.2 830H60Q33 830 32.5 802V650L26 640V193L33 181Q40 163 56 160Z" style="fill:url(#gFall);" />
+<path d="M37 200V634L32.5 650M348.2 200V634L352.7 650" style="fill:none;stroke:#000;stroke-width:1.4;" opacity=".45"/>
+<path d="M38.4 200V634M349.6 200V634" style="fill:none;stroke:#fff;stroke-width:0.7;" opacity=".12"/>
+<path d="M50 168Q192.6 158 335.2 168" style="fill:none;stroke:#fff;stroke-width:0.8;" opacity=".12"/>
+<path d="M61 182Q192.6 172 324.2 182V640C324.2 712 305.2 776 279.2 785Q192.6 799 106 785C80 776 61 712 61 640Z" style="fill:var(--deck,#1c1e21);stroke:#000;stroke-width:2;" />
+<path d="M61 182Q192.6 172 324.2 182V640C324.2 712 305.2 776 279.2 785Q192.6 799 106 785C80 776 61 712 61 640Z" style="fill:none;stroke:#fff;stroke-width:0.7;" opacity=".16"/>
+<path d="M65.5 189Q192.6 182 319.7 189V418H65.5Z" style="fill:url(#gGlass);stroke:#000;stroke-width:1;" />
+<path d="M65.5 421H319.7V452H258C240 452 230 434.5 210 434.5H175C155 434.5 145 452 127 452H65.5Z" style="fill:url(#gCase);stroke:#000;stroke-width:0.8;" />
+<path d="M127 452.6C145 452.6 155 435.3 175 435.3H210C230 435.3 240 452.6 258 452.6" style="fill:none;stroke:#fff;stroke-width:0.8;" opacity=".22"/>
+<text transform="translate(192.6 209) scale(1.25 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--model,#d5d8dc);font:500 14px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0.06em">TH-D74</text>
+<text transform="translate(276 407) scale(1 1)" text-anchor="middle" dominant-baseline="central" style="fill:color-mix(in srgb,var(--model,#d5d8dc) 55%,black);font:600 6.6px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0.12em">MIC</text>
+<rect x="136" y="156" width="13" height="6" rx="1.5" style="fill:#05210c;stroke:#000;stroke-width:0.6;" />
+<rect x="89.5" y="225" width="206" height="157" rx="4" style="fill:#000;" />
+<path d="M169.1 454.0L216.1 454.0L243.6 481.5L243.6 528.5L216.1 556.0L169.1 556.0L141.6 528.5L141.6 481.5Z" style="fill:#050506;stroke:#000;stroke-width:2;" stroke-linejoin="round"/>
+<path d="M169.1 458.0L216.1 458.0L239.6 481.5L239.6 528.5L216.1 552.0L169.1 552.0L145.6 528.5L145.6 481.5Z" style="fill:url(#gRing);stroke:url(#gTrim);stroke-width:2.2;" stroke-linejoin="round"/>
+<path d="M171.6 460L175.6 464H209.6L213.6 460" style="fill:none;stroke:var(--trim,#7c2a26);stroke-width:1.2;" opacity=".8" transform="rotate(0 192.6 505)"/>
+<path d="M171.6 460L175.6 464H209.6L213.6 460" style="fill:none;stroke:var(--trim,#7c2a26);stroke-width:1.2;" opacity=".8" transform="rotate(90 192.6 505)"/>
+<path d="M171.6 460L175.6 464H209.6L213.6 460" style="fill:none;stroke:var(--trim,#7c2a26);stroke-width:1.2;" opacity=".8" transform="rotate(180 192.6 505)"/>
+<path d="M171.6 460L175.6 464H209.6L213.6 460" style="fill:none;stroke:var(--trim,#7c2a26);stroke-width:1.2;" opacity=".8" transform="rotate(270 192.6 505)"/>
+<path d="M188.29999999999998 478.9H196.9L192.6 471.9Z" style="fill:var(--ink,#ece7e4);" transform="rotate(0 192.6 505)"/>
+<path d="M188.29999999999998 478.9H196.9L192.6 471.9Z" style="fill:var(--ink,#ece7e4);" transform="rotate(90 192.6 505)"/>
+<path d="M188.29999999999998 478.9H196.9L192.6 471.9Z" style="fill:var(--ink,#ece7e4);" transform="rotate(180 192.6 505)"/>
+<path d="M188.29999999999998 478.9H196.9L192.6 471.9Z" style="fill:var(--ink,#ece7e4);" transform="rotate(270 192.6 505)"/>
+<circle cx="192.6" cy="505" r="21.5" fill="#000"/><circle cx="192.6" cy="505" r="19.8" fill="url(#gKey)" stroke="#fff" stroke-opacity=".14" stroke-width=".7"/>
+<text transform="translate(192.6 505.5) scale(1 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:700 10.5px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">ENT</text>
+<rect x="86.5" y="472.5" width="48" height="32" rx="1.5" style="fill:#000;" />
+<path d="M87.5 473.5H133.5L131.1 503.5H89.9Z" style="fill:url(#gKey);stroke:#000;stroke-width:0.5;" />
+<path d="M88.3 474.2H132.7" style="fill:none;stroke:#fff;stroke-width:0.7;" opacity=".2"/>
+<path d="M90.1 500.3H130.9" style="fill:none;stroke:#000;stroke-width:0.8;" opacity=".55"/>
+<text transform="translate(110.5 481.6) scale(1 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--fn,#e3dc4a);font:600 7.8px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">DIGITAL</text>
+<text transform="translate(110.5 494.2) scale(1 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:600 9.8px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">MODE</text>
+<rect x="86.5" y="513" width="48" height="32" rx="1.5" style="fill:#000;" />
+<path d="M87.5 514H133.5L131.1 544H89.9Z" style="fill:url(#gKey);stroke:#000;stroke-width:0.5;" />
+<path d="M88.3 514.7H132.7" style="fill:none;stroke:#fff;stroke-width:0.7;" opacity=".2"/>
+<path d="M90.1 540.8H130.9" style="fill:none;stroke:#000;stroke-width:0.8;" opacity=".55"/>
+<text transform="translate(110.5 522.1) scale(1 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--fn,#e3dc4a);font:600 7.8px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">LOW</text>
+<text transform="translate(110.5 534.7) scale(1 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:600 9.8px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">MENU</text>
+<rect x="250.7" y="472.5" width="48" height="32" rx="1.5" style="fill:#000;" />
+<path d="M251.7 473.5H297.7L295.3 503.5H254.1Z" style="fill:url(#gKey);stroke:#000;stroke-width:0.5;" />
+<path d="M252.5 474.2H296.9" style="fill:none;stroke:#fff;stroke-width:0.7;" opacity=".2"/>
+<path d="M254.29999999999998 500.3H295.09999999999997" style="fill:none;stroke:#000;stroke-width:0.8;" opacity=".55"/>
+<text transform="translate(274.7 481.6) scale(1 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--fn,#e3dc4a);font:600 7.8px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">DUAL</text>
+<text transform="translate(274.7 494.2) scale(1 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:600 9.8px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">A/B</text>
+<rect x="250.7" y="513" width="48" height="32" rx="1.5" style="fill:#000;" />
+<path d="M251.7 514H297.7L295.3 544H254.1Z" style="fill:url(#gKey);stroke:#000;stroke-width:0.5;" />
+<path d="M252.5 514.7H296.9" style="fill:none;stroke:#fff;stroke-width:0.7;" opacity=".2"/>
+<path d="M254.29999999999998 540.8H295.09999999999997" style="fill:none;stroke:#000;stroke-width:0.8;" opacity=".55"/>
+<path d="M267.7 521.2H277.09999999999997M268.7 521.2V524.2M271.7 521.2V523.8000000000001" style="fill:none;stroke:var(--ink,#ece7e4);stroke-width:1.7;" />
+<circle cx="279.3" cy="521.2" r="2.6" style="fill:none;stroke:var(--ink,#ece7e4);stroke-width:1.7"/>
+<text transform="translate(274.7 534.1) scale(1.15 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:800 11px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">F</text>
+<path d="M265.7 529.6q-3 0 -3 2.4v5q0 2.4 3 2.4" style="fill:none;stroke:var(--fn,#e3dc4a);stroke-width:1.5;" />
+<path d="M283.7 529.6q3 0 3 2.4v5q0 2.4 -3 2.4" style="fill:none;stroke:var(--fn,#e3dc4a);stroke-width:1.5;" />
+<rect x="72.5" y="459.5" width="13" height="11" rx="2.6" style="fill:color-mix(in srgb,var(--ink,#ece7e4) 82%,black);" />
+<text transform="translate(79 465.4) scale(1.15 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--deck,#1c1e21);font:800 9px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">A</text>
+<rect x="72.5" y="547.5" width="13" height="11" rx="2.6" style="fill:color-mix(in srgb,var(--ink,#ece7e4) 82%,black);" />
+<text transform="translate(79 553.4) scale(1.15 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--deck,#1c1e21);font:800 9px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">B</text>
+<rect x="299.5" y="459.5" width="13" height="11" rx="2.6" style="fill:color-mix(in srgb,var(--ink,#ece7e4) 82%,black);" />
+<text transform="translate(306 465.4) scale(1.15 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--deck,#1c1e21);font:800 9px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">C</text>
+<rect x="299.5" y="547.5" width="13" height="11" rx="2.6" style="fill:color-mix(in srgb,var(--ink,#ece7e4) 82%,black);" />
+<text transform="translate(306 553.4) scale(1.15 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--deck,#1c1e21);font:800 9px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">D</text>
+<rect x="86.5" y="565.5" width="71" height="33.6" rx="1.5" style="fill:#000;" />
+<path d="M87.5 566.5H156.5L154.1 598.1H89.9Z" style="fill:url(#gKey);stroke:#000;stroke-width:0.5;" />
+<path d="M88.3 567.2H155.7" style="fill:none;stroke:#fff;stroke-width:0.7;" opacity=".2"/>
+<path d="M90.1 594.9H153.9" style="fill:none;stroke:#000;stroke-width:0.8;" opacity=".55"/>
+<text transform="translate(103 576.1) scale(1.38 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:800 11px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">1</text>
+<text transform="translate(103.5 589.5) scale(1 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:500 7.1px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">@</text>
+<text transform="translate(148.5 575.5) scale(1 1)" text-anchor="end" dominant-baseline="central" style="fill:var(--fn,#e3dc4a);font:600 7.8px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">M▸V</text>
+<text transform="translate(148.5 589.9) scale(1 1)" text-anchor="end" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:600 9.6px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">VFO</text>
+<rect x="156.9" y="565.5" width="71" height="33.6" rx="1.5" style="fill:#000;" />
+<path d="M157.9 566.5H226.9L224.5 598.1H160.3Z" style="fill:url(#gKey);stroke:#000;stroke-width:0.5;" />
+<path d="M158.70000000000002 567.2H226.1" style="fill:none;stroke:#fff;stroke-width:0.7;" opacity=".2"/>
+<path d="M160.5 594.9H224.3" style="fill:none;stroke:#000;stroke-width:0.8;" opacity=".55"/>
+<text transform="translate(173.4 576.1) scale(1.38 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:800 11px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">2</text>
+<text transform="translate(173.9 589.5) scale(1 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:500 7.1px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">ABC</text>
+<text transform="translate(218.9 575.5) scale(1 1)" text-anchor="end" dominant-baseline="central" style="fill:var(--fn,#e3dc4a);font:600 7.8px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">M.IN</text>
+<text transform="translate(218.9 589.9) scale(1 1)" text-anchor="end" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:600 9.6px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">MR</text>
+<rect x="227.3" y="565.5" width="71" height="33.6" rx="1.5" style="fill:#000;" />
+<path d="M228.3 566.5H297.3L294.90000000000003 598.1H230.70000000000002Z" style="fill:url(#gKey);stroke:#000;stroke-width:0.5;" />
+<path d="M229.10000000000002 567.2H296.5" style="fill:none;stroke:#fff;stroke-width:0.7;" opacity=".2"/>
+<path d="M230.9 594.9H294.7" style="fill:none;stroke:#000;stroke-width:0.8;" opacity=".55"/>
+<text transform="translate(243.8 576.1) scale(1.38 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:800 11px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">3</text>
+<text transform="translate(244.3 589.5) scale(1 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:500 7.1px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">DEF</text>
+<text transform="translate(289.3 575.5) scale(1 1)" text-anchor="end" dominant-baseline="central" style="fill:var(--fn,#e3dc4a);font:600 7.8px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">C.IN</text>
+<text transform="translate(289.3 589.9) scale(1 1)" text-anchor="end" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:600 9.6px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">CALL</text>
+<rect x="86.5" y="598.8" width="71" height="33.6" rx="1.5" style="fill:#000;" />
+<path d="M87.5 599.8H156.5L154.1 631.4H89.9Z" style="fill:url(#gKey);stroke:#000;stroke-width:0.5;" />
+<path d="M88.3 600.5H155.7" style="fill:none;stroke:#fff;stroke-width:0.7;" opacity=".2"/>
+<path d="M90.1 628.1999999999999H153.9" style="fill:none;stroke:#000;stroke-width:0.8;" opacity=".55"/>
+<text transform="translate(103 609.4) scale(1.38 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:800 11px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">4</text>
+<text transform="translate(103.5 622.8) scale(1 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:500 7.1px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">GHI</text>
+<text transform="translate(148.5 608.8) scale(1 1)" text-anchor="end" dominant-baseline="central" style="fill:var(--fn,#e3dc4a);font:600 7.8px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">NEW</text>
+<text transform="translate(148.5 623.2) scale(1 1)" text-anchor="end" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:600 9.6px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">MSG</text>
+<rect x="156.9" y="598.8" width="71" height="33.6" rx="1.5" style="fill:#000;" />
+<path d="M157.9 599.8H226.9L224.5 631.4H160.3Z" style="fill:url(#gKey);stroke:#000;stroke-width:0.5;" />
+<path d="M158.70000000000002 600.5H226.1" style="fill:none;stroke:#fff;stroke-width:0.7;" opacity=".2"/>
+<path d="M160.5 628.1999999999999H224.3" style="fill:none;stroke:#000;stroke-width:0.8;" opacity=".55"/>
+<text transform="translate(173.4 609.4) scale(1.38 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:800 11px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">5</text>
+<text transform="translate(173.9 622.8) scale(1 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:500 7.1px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">JKL</text>
+<text transform="translate(218.9 608.8) scale(1 1)" text-anchor="end" dominant-baseline="central" style="fill:var(--fn,#e3dc4a);font:600 7.8px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">APRS</text>
+<text transform="translate(218.9 623.2) scale(1 1)" text-anchor="end" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:600 9.6px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">LIST</text>
+<rect x="227.3" y="598.8" width="71" height="33.6" rx="1.5" style="fill:#000;" />
+<path d="M228.3 599.8H297.3L294.90000000000003 631.4H230.70000000000002Z" style="fill:url(#gKey);stroke:#000;stroke-width:0.5;" />
+<path d="M229.10000000000002 600.5H296.5" style="fill:none;stroke:#fff;stroke-width:0.7;" opacity=".2"/>
+<path d="M230.9 628.1999999999999H294.7" style="fill:none;stroke:#000;stroke-width:0.8;" opacity=".55"/>
+<text transform="translate(243.8 609.4) scale(1.38 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:800 11px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">6</text>
+<text transform="translate(244.3 622.8) scale(1 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:500 7.1px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">MNO</text>
+<text transform="translate(289.3 608.8) scale(1 1)" text-anchor="end" dominant-baseline="central" style="fill:var(--fn,#e3dc4a);font:600 7.8px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">OBJ</text>
+<text transform="translate(289.3 623.2) scale(1 1)" text-anchor="end" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:600 9.6px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">BCN</text>
+<rect x="86.5" y="632.1" width="71" height="33.6" rx="1.5" style="fill:#000;" />
+<path d="M87.5 633.1H156.5L154.1 664.7H89.9Z" style="fill:url(#gKey);stroke:#000;stroke-width:0.5;" />
+<path d="M88.3 633.8000000000001H155.7" style="fill:none;stroke:#fff;stroke-width:0.7;" opacity=".2"/>
+<path d="M90.1 661.5H153.9" style="fill:none;stroke:#000;stroke-width:0.8;" opacity=".55"/>
+<text transform="translate(103 642.7) scale(1.38 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:800 11px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">7</text>
+<text transform="translate(103.5 656.1) scale(1 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:500 7.1px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">PQRS</text>
+<text transform="translate(148.5 642.1) scale(1 1)" text-anchor="end" dominant-baseline="central" style="fill:var(--fn,#e3dc4a);font:600 7.8px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">SHIFT</text>
+<text transform="translate(148.5 656.5) scale(1 1)" text-anchor="end" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:600 9.6px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">REV</text>
+<rect x="156.9" y="632.1" width="71" height="33.6" rx="1.5" style="fill:#000;" />
+<path d="M157.9 633.1H226.9L224.5 664.7H160.3Z" style="fill:url(#gKey);stroke:#000;stroke-width:0.5;" />
+<path d="M158.70000000000002 633.8000000000001H226.1" style="fill:none;stroke:#fff;stroke-width:0.7;" opacity=".2"/>
+<path d="M160.5 661.5H224.3" style="fill:none;stroke:#000;stroke-width:0.8;" opacity=".55"/>
+<text transform="translate(173.4 642.7) scale(1.38 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:800 11px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">8</text>
+<text transform="translate(173.9 656.1) scale(1 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:500 7.1px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">TUV</text>
+<text transform="translate(218.9 642.1) scale(1 1)" text-anchor="end" dominant-baseline="central" style="fill:var(--fn,#e3dc4a);font:600 7.8px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">T.SEL</text>
+<text transform="translate(218.9 656.5) scale(1 1)" text-anchor="end" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:600 9.6px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">TONE</text>
+<rect x="227.3" y="632.1" width="71" height="33.6" rx="1.5" style="fill:#000;" />
+<path d="M228.3 633.1H297.3L294.90000000000003 664.7H230.70000000000002Z" style="fill:url(#gKey);stroke:#000;stroke-width:0.5;" />
+<path d="M229.10000000000002 633.8000000000001H296.5" style="fill:none;stroke:#fff;stroke-width:0.7;" opacity=".2"/>
+<path d="M230.9 661.5H294.7" style="fill:none;stroke:#000;stroke-width:0.8;" opacity=".55"/>
+<text transform="translate(243.8 642.7) scale(1.38 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:800 11px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">9</text>
+<text transform="translate(244.3 656.1) scale(1 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:500 7.1px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">WXYZ</text>
+<text transform="translate(289.3 642.1) scale(1 1)" text-anchor="end" dominant-baseline="central" style="fill:var(--fn,#e3dc4a);font:600 7.8px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">ATT</text>
+<text transform="translate(289.3 656.5) scale(1 1)" text-anchor="end" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:600 9.6px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">PF1</text>
+<rect x="86.5" y="665.4" width="71" height="33.6" rx="1.5" style="fill:#000;" />
+<path d="M87.5 666.4H156.5L154.1 698.0H89.9Z" style="fill:url(#gKey);stroke:#000;stroke-width:0.5;" />
+<path d="M88.3 667.1H155.7" style="fill:none;stroke:#fff;stroke-width:0.7;" opacity=".2"/>
+<path d="M90.1 694.8H153.9" style="fill:none;stroke:#000;stroke-width:0.8;" opacity=".55"/>
+<path d="M96.5 676.4H108.5" style="fill:none;stroke:var(--ink,#ece7e4);stroke-width:2.3;" transform="rotate(0 102.5 676.4)"/>
+<path d="M96.5 676.4H108.5" style="fill:none;stroke:var(--ink,#ece7e4);stroke-width:2.3;" transform="rotate(60 102.5 676.4)"/>
+<path d="M96.5 676.4H108.5" style="fill:none;stroke:var(--ink,#ece7e4);stroke-width:2.3;" transform="rotate(120 102.5 676.4)"/>
+<text transform="translate(148.5 675.4) scale(1 1)" text-anchor="end" dominant-baseline="central" style="fill:var(--fn,#e3dc4a);font:600 7.8px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">FINE</text>
+<text transform="translate(148.5 689.8) scale(1 1)" text-anchor="end" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:600 9.6px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">MHz</text>
+<rect x="156.9" y="665.4" width="71" height="33.6" rx="1.5" style="fill:#000;" />
+<path d="M157.9 666.4H226.9L224.5 698.0H160.3Z" style="fill:url(#gKey);stroke:#000;stroke-width:0.5;" />
+<path d="M158.70000000000002 667.1H226.1" style="fill:none;stroke:#fff;stroke-width:0.7;" opacity=".2"/>
+<path d="M160.5 694.8H224.3" style="fill:none;stroke:#000;stroke-width:0.8;" opacity=".55"/>
+<text transform="translate(173.4 676) scale(1.38 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:800 11px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">0</text>
+<text transform="translate(218.9 675.4) scale(1 1)" text-anchor="end" dominant-baseline="central" style="fill:var(--fn,#e3dc4a);font:600 7.8px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">POS</text>
+<text transform="translate(218.9 689.8) scale(1 1)" text-anchor="end" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:600 9.6px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">MARK</text>
+<rect x="227.3" y="665.4" width="71" height="33.6" rx="1.5" style="fill:#000;" />
+<path d="M228.3 666.4H297.3L294.90000000000003 698.0H230.70000000000002Z" style="fill:url(#gKey);stroke:#000;stroke-width:0.5;" />
+<path d="M229.10000000000002 667.1H296.5" style="fill:none;stroke:#fff;stroke-width:0.7;" opacity=".2"/>
+<path d="M230.9 694.8H294.7" style="fill:none;stroke:#000;stroke-width:0.8;" opacity=".55"/>
+<text transform="translate(243.8 676) scale(1.38 1)" text-anchor="middle" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:800 11px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">#</text>
+<text transform="translate(289.3 675.4) scale(1 1)" text-anchor="end" dominant-baseline="central" style="fill:var(--fn,#e3dc4a);font:600 7.8px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">STEP</text>
+<text transform="translate(289.3 689.8) scale(1 1)" text-anchor="end" dominant-baseline="central" style="fill:var(--ink,#ece7e4);font:600 9.6px 'Helvetica Neue',Helvetica,Arial,'Liberation Sans',sans-serif;letter-spacing:0em">PF2</text>
+<circle cx="192" cy="614.5" r="1.6" fill="#fff" opacity=".35"/>
+<path d="M72.5 718.5H312.7" style="fill:none;stroke:#000;stroke-width:1.6;" />
+<path d="M72.5 719.8H312.7" style="fill:none;stroke:#fff;stroke-width:0.7;" opacity=".12"/>
+<clipPath id="cSpk"><path d="M73 721H312.2C305.2 752 295.2 774 277.2 779Q192.6 791 108 779C90 774 80 752 73 721Z"/></clipPath><g clip-path="url(#cSpk)">
+<path d="M73.4 732.8L78.8 729.7L78.8 723.5L73.4 720.4L68.0 723.5L68.0 729.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M88.3 732.8L93.7 729.7L93.7 723.5L88.3 720.4L82.9 723.5L82.9 729.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M103.2 732.8L108.6 729.7L108.6 723.5L103.2 720.4L97.8 723.5L97.8 729.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M118.1 732.8L123.5 729.7L123.5 723.5L118.1 720.4L112.7 723.5L112.7 729.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M133.0 732.8L138.4 729.7L138.4 723.5L133.0 720.4L127.6 723.5L127.6 729.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M147.9 732.8L153.3 729.7L153.3 723.5L147.9 720.4L142.5 723.5L142.5 729.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M162.8 732.8L168.2 729.7L168.2 723.5L162.8 720.4L157.4 723.5L157.4 729.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M177.7 732.8L183.1 729.7L183.1 723.5L177.7 720.4L172.3 723.5L172.3 729.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M192.6 732.8L198.0 729.7L198.0 723.5L192.6 720.4L187.2 723.5L187.2 729.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M207.5 732.8L212.9 729.7L212.9 723.5L207.5 720.4L202.1 723.5L202.1 729.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M222.4 732.8L227.8 729.7L227.8 723.5L222.4 720.4L217.0 723.5L217.0 729.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M237.3 732.8L242.7 729.7L242.7 723.5L237.3 720.4L231.9 723.5L231.9 729.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M252.2 732.8L257.6 729.7L257.6 723.5L252.2 720.4L246.8 723.5L246.8 729.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M267.1 732.8L272.5 729.7L272.5 723.5L267.1 720.4L261.7 723.5L261.7 729.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M282.0 732.8L287.4 729.7L287.4 723.5L282.0 720.4L276.6 723.5L276.6 729.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M296.9 732.8L302.3 729.7L302.3 723.5L296.9 720.4L291.5 723.5L291.5 729.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M311.8 732.8L317.2 729.7L317.2 723.5L311.8 720.4L306.4 723.5L306.4 729.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M80.8 745.8L86.2 742.7L86.2 736.5L80.8 733.4L75.5 736.5L75.5 742.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M95.7 745.8L101.1 742.7L101.1 736.5L95.7 733.4L90.4 736.5L90.4 742.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M110.6 745.8L116.0 742.7L116.0 736.5L110.6 733.4L105.3 736.5L105.3 742.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M125.5 745.8L130.9 742.7L130.9 736.5L125.5 733.4L120.2 736.5L120.2 742.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M140.4 745.8L145.8 742.7L145.8 736.5L140.4 733.4L135.1 736.5L135.1 742.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M155.3 745.8L160.7 742.7L160.7 736.5L155.3 733.4L150.0 736.5L150.0 742.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M170.2 745.8L175.6 742.7L175.6 736.5L170.2 733.4L164.9 736.5L164.9 742.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M185.2 745.8L190.5 742.7L190.5 736.5L185.2 733.4L179.8 736.5L179.8 742.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M200.0 745.8L205.4 742.7L205.4 736.5L200.0 733.4L194.7 736.5L194.7 742.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M214.9 745.8L220.3 742.7L220.3 736.5L214.9 733.4L209.6 736.5L209.6 742.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M229.8 745.8L235.2 742.7L235.2 736.5L229.8 733.4L224.5 736.5L224.5 742.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M244.8 745.8L250.1 742.7L250.1 736.5L244.8 733.4L239.4 736.5L239.4 742.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M259.6 745.8L265.0 742.7L265.0 736.5L259.6 733.4L254.3 736.5L254.3 742.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M274.6 745.8L279.9 742.7L279.9 736.5L274.6 733.4L269.2 736.5L269.2 742.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M289.4 745.8L294.8 742.7L294.8 736.5L289.4 733.4L284.1 736.5L284.1 742.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M304.4 745.8L309.7 742.7L309.7 736.5L304.4 733.4L299.0 736.5L299.0 742.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M319.2 745.8L324.6 742.7L324.6 736.5L319.2 733.4L313.9 736.5L313.9 742.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M73.4 758.8L78.8 755.7L78.8 749.5L73.4 746.4L68.0 749.5L68.0 755.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M88.3 758.8L93.7 755.7L93.7 749.5L88.3 746.4L82.9 749.5L82.9 755.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M103.2 758.8L108.6 755.7L108.6 749.5L103.2 746.4L97.8 749.5L97.8 755.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M118.1 758.8L123.5 755.7L123.5 749.5L118.1 746.4L112.7 749.5L112.7 755.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M133.0 758.8L138.4 755.7L138.4 749.5L133.0 746.4L127.6 749.5L127.6 755.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M147.9 758.8L153.3 755.7L153.3 749.5L147.9 746.4L142.5 749.5L142.5 755.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M162.8 758.8L168.2 755.7L168.2 749.5L162.8 746.4L157.4 749.5L157.4 755.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M177.7 758.8L183.1 755.7L183.1 749.5L177.7 746.4L172.3 749.5L172.3 755.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M192.6 758.8L198.0 755.7L198.0 749.5L192.6 746.4L187.2 749.5L187.2 755.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M207.5 758.8L212.9 755.7L212.9 749.5L207.5 746.4L202.1 749.5L202.1 755.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M222.4 758.8L227.8 755.7L227.8 749.5L222.4 746.4L217.0 749.5L217.0 755.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M237.3 758.8L242.7 755.7L242.7 749.5L237.3 746.4L231.9 749.5L231.9 755.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M252.2 758.8L257.6 755.7L257.6 749.5L252.2 746.4L246.8 749.5L246.8 755.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M267.1 758.8L272.5 755.7L272.5 749.5L267.1 746.4L261.7 749.5L261.7 755.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M282.0 758.8L287.4 755.7L287.4 749.5L282.0 746.4L276.6 749.5L276.6 755.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M296.9 758.8L302.3 755.7L302.3 749.5L296.9 746.4L291.5 749.5L291.5 755.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M311.8 758.8L317.2 755.7L317.2 749.5L311.8 746.4L306.4 749.5L306.4 755.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M80.8 771.8L86.2 768.7L86.2 762.5L80.8 759.4L75.5 762.5L75.5 768.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M95.7 771.8L101.1 768.7L101.1 762.5L95.7 759.4L90.4 762.5L90.4 768.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M110.6 771.8L116.0 768.7L116.0 762.5L110.6 759.4L105.3 762.5L105.3 768.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M125.5 771.8L130.9 768.7L130.9 762.5L125.5 759.4L120.2 762.5L120.2 768.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M140.4 771.8L145.8 768.7L145.8 762.5L140.4 759.4L135.1 762.5L135.1 768.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M155.3 771.8L160.7 768.7L160.7 762.5L155.3 759.4L150.0 762.5L150.0 768.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M170.2 771.8L175.6 768.7L175.6 762.5L170.2 759.4L164.9 762.5L164.9 768.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M185.2 771.8L190.5 768.7L190.5 762.5L185.2 759.4L179.8 762.5L179.8 768.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M200.0 771.8L205.4 768.7L205.4 762.5L200.0 759.4L194.7 762.5L194.7 768.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M214.9 771.8L220.3 768.7L220.3 762.5L214.9 759.4L209.6 762.5L209.6 768.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M229.8 771.8L235.2 768.7L235.2 762.5L229.8 759.4L224.5 762.5L224.5 768.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M244.8 771.8L250.1 768.7L250.1 762.5L244.8 759.4L239.4 762.5L239.4 768.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M259.6 771.8L265.0 768.7L265.0 762.5L259.6 759.4L254.3 762.5L254.3 768.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M274.6 771.8L279.9 768.7L279.9 762.5L274.6 759.4L269.2 762.5L269.2 768.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M289.4 771.8L294.8 768.7L294.8 762.5L289.4 759.4L284.1 762.5L284.1 768.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M304.4 771.8L309.7 768.7L309.7 762.5L304.4 759.4L299.0 762.5L299.0 768.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M319.2 771.8L324.6 768.7L324.6 762.5L319.2 759.4L313.9 762.5L313.9 768.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M73.4 784.8L78.8 781.7L78.8 775.5L73.4 772.4L68.0 775.5L68.0 781.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M88.3 784.8L93.7 781.7L93.7 775.5L88.3 772.4L82.9 775.5L82.9 781.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M103.2 784.8L108.6 781.7L108.6 775.5L103.2 772.4L97.8 775.5L97.8 781.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M118.1 784.8L123.5 781.7L123.5 775.5L118.1 772.4L112.7 775.5L112.7 781.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M133.0 784.8L138.4 781.7L138.4 775.5L133.0 772.4L127.6 775.5L127.6 781.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M147.9 784.8L153.3 781.7L153.3 775.5L147.9 772.4L142.5 775.5L142.5 781.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M162.8 784.8L168.2 781.7L168.2 775.5L162.8 772.4L157.4 775.5L157.4 781.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M177.7 784.8L183.1 781.7L183.1 775.5L177.7 772.4L172.3 775.5L172.3 781.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M192.6 784.8L198.0 781.7L198.0 775.5L192.6 772.4L187.2 775.5L187.2 781.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M207.5 784.8L212.9 781.7L212.9 775.5L207.5 772.4L202.1 775.5L202.1 781.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M222.4 784.8L227.8 781.7L227.8 775.5L222.4 772.4L217.0 775.5L217.0 781.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M237.3 784.8L242.7 781.7L242.7 775.5L237.3 772.4L231.9 775.5L231.9 781.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M252.2 784.8L257.6 781.7L257.6 775.5L252.2 772.4L246.8 775.5L246.8 781.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M267.1 784.8L272.5 781.7L272.5 775.5L267.1 772.4L261.7 775.5L261.7 781.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M282.0 784.8L287.4 781.7L287.4 775.5L282.0 772.4L276.6 775.5L276.6 781.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M296.9 784.8L302.3 781.7L302.3 775.5L296.9 772.4L291.5 775.5L291.5 781.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+<path d="M311.8 784.8L317.2 781.7L317.2 775.5L311.8 772.4L306.4 775.5L306.4 781.7Z" style="fill:#030304;stroke:color-mix(in srgb,var(--deck,#1c1e21) 87%,white);stroke-width:0.8;" />
+</g></g></svg>

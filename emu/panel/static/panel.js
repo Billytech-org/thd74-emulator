@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: MIT
 // TH-D74 emulator panel: LCD stream, keys, PTT, volume knob, tuning knob, start/stop. Talks to emu/panel/panel.py.
-// The radio is drawn from /art/layout.json: the art image, where the LCD goes, every key's hit area and
-// every label (see emu/panel/art/README.md).
+// The radio is drawn from a face (art/faces/*.json, art/layout.json): the art, where the LCD goes, every key's hit
+// area and every label; a theme picks a face and its colours (see emu/panel/art/README.md).
 "use strict";
 (async () => {
   const $ = (id) => document.getElementById(id);
   const status = $("status"), imageSel = $("image"), runBtn = $("run");
-  const layout = await (await fetch("/art/layout.json")).json();
-  buildRadio(layout);
-  const lcd = $("lcd"), ctx = lcd.getContext("2d"), img = ctx.createImageData(240, 180);
-  const overlay = $("overlay"), overlayText = $("overlay-text");
+  // The LCD outlives a change of face: the same canvas moves into the new drawing.
+  const lcdFrame = document.createElement("div");
+  lcdFrame.className = "lcd-frame";
+  lcdFrame.innerHTML = '<canvas id="lcd" width="240" height="180" aria-label="LCD"></canvas>' +
+                       '<div id="overlay" class="overlay"><span id="overlay-text">off</span></div>';
+  const lcd = lcdFrame.querySelector("#lcd"), ctx = lcd.getContext("2d"), img = ctx.createImageData(240, 180);
+  const overlay = lcdFrame.querySelector("#overlay"), overlayText = lcdFrame.querySelector("#overlay-text");
+  let layout = null, refit = () => {};
+  window.addEventListener("resize", () => refit());
   let state = { phase: "off" }, seq = -1, imagesSig = "";
   const delBtn = $("delete");
   const want = new URLSearchParams(location.search).get("mode");
@@ -19,7 +24,7 @@
   }).then((r) => r.json()).then((s) => { if (s.phase) show(s); return s; }).catch(() => ({}));
 
   // ------------------------------------------------------------- radio from the layout
-  function buildRadio(L) {
+  function buildRadio(L, svg) {
     const root = $("radio"), pct = (v, of) => `${(100 * v / of).toFixed(3)}%`;
     const place = (el, r) => {
       el.style.left = pct(r.x, L.width); el.style.top = pct(r.y, L.height);
@@ -38,17 +43,21 @@
     if (colors.press) skin.style.setProperty("--press", colors.press);
     if (colors.small) skin.style.setProperty("--small", colors.small);
     if (colors.letters) skin.style.setProperty("--letters", colors.letters);
-    const art = document.createElement("img");
-    art.className = "art"; art.alt = ""; art.draggable = false;
-    art.src = `/art/${L.art}`;
-    art.addEventListener("load", () => { skin.dataset.art = "loaded"; });
-    art.addEventListener("error", () => { skin.dataset.art = "missing"; });
-    skin.append(art);
-    const frame = place(document.createElement("div"), L.lcd);
-    frame.className = "lcd-frame";
-    frame.innerHTML = '<canvas id="lcd" width="240" height="180" aria-label="LCD"></canvas>' +
-                      '<div id="overlay" class="overlay"><span id="overlay-text">off</span></div>';
-    skin.append(frame);
+    if (svg) {                                            // inline, so a theme's CSS variables reach the drawing
+      const art = document.createElement("div");
+      art.className = "art";                              // ids get a prefix: they must not hide the page's own
+      art.innerHTML = svg.replace(/\bid="([^"]+)"/g, 'id="art-$1"').replace(/url\(#/g, "url(#art-");
+      skin.dataset.art = art.querySelector("svg") ? "loaded" : "missing";
+      skin.append(art);
+    } else {
+      const art = document.createElement("img");
+      art.className = "art"; art.alt = ""; art.draggable = false;
+      art.src = `/art/${L.art}`;
+      art.addEventListener("load", () => { skin.dataset.art = "loaded"; });
+      art.addEventListener("error", () => { skin.dataset.art = "missing"; });
+      skin.append(art);
+    }
+    skin.append(place(lcdFrame, L.lcd));
     for (const t of L.labels || []) {
       const el = document.createElement("div");
       el.className = "label";
@@ -74,7 +83,9 @@
       b.dataset.key = k.key;
       b.title = k.title || [k.key, k.sub, k.small && `F: ${k.small}`].filter(Boolean).join(" \u00b7 ");
       const main = k.label ?? k.key;
-      if (k.sub) {
+      if (k.drawn) {
+        b.setAttribute("aria-label", b.title);            // the drawing shows the legends itself
+      } else if (k.sub) {
         const d = document.createElement("span"), fn = document.createElement("span");
         d.className = "pad-d"; fn.className = "pad-f";
         d.append(span("k-label", main, k.size || 25));
@@ -115,15 +126,14 @@
       const w = Math.max(240, Math.min(root.clientWidth - 8, avail * L.width / L.height, L.width * 1.5));
       skin.style.setProperty("--skin-w", `${w}px`);
     };
+    refit = fit;
     fit();
-    window.addEventListener("resize", fit);
   }
 
   // ------------------------------------------------------------- volume knob (ADC CH3)
-  const knob = $("knob");
-  let vol = (layout.knob && layout.knob.value) || 128, volTimer = null;
+  let knob = null, vol = 128, volTimer = null;
   function setVol(v, send = true) {
-    const k = layout.knob || { min: 0, max: 200 };
+    const k = (layout && layout.knob) || { min: 0, max: 200 };
     vol = Math.max(k.min, Math.min(k.max, Math.round(v)));
     if (knob) {
       knob.setAttribute("aria-valuenow", vol);
@@ -136,7 +146,9 @@
       volTimer = setTimeout(() => post("/api/volume", { value: vol }), 80);
     }
   }
-  if (knob) {
+  function bindKnob() {
+    knob = $("knob");
+    if (!knob) return;
     setVol(vol, false);
     knob.addEventListener("wheel", (e) => { e.preventDefault(); setVol(vol + (e.deltaY < 0 ? 4 : -4)); }, { passive: false });
     knob.addEventListener("pointerdown", (e) => {
@@ -157,7 +169,6 @@
 
   // ------------------------------------------------------------- tuning knob (encoder ENC1/ENC2)
   // Detents are summed for 50 ms and sent as one /api/encoder; QEMU plays them one quadrature cycle at a time.
-  const enc = $("encoder");
   let encSteps = 0, encTimer = null;
   function turn(n) {
     encSteps += n;
@@ -166,7 +177,9 @@
       if (n) post("/api/encoder", { steps: n });
     }, 50);
   }
-  if (enc) {
+  function bindEncoder() {
+    const enc = $("encoder");
+    if (!enc) return;
     let wheelAcc = 0;
     enc.addEventListener("wheel", (e) => {                // one detent per notch (deltaY ~100), clockwise = up
       e.preventDefault(); e.stopPropagation();
@@ -415,12 +428,14 @@
     for (const b of document.querySelectorAll(`[data-key="${key}"]`)) b.classList.remove("held");
     setTimeout(() => post("/api/key", { key, down: false }), Math.max(0, MIN_HOLD - t));
   }
-  for (const b of document.querySelectorAll("[data-key]")) {
+  function bindKeys() {
+   for (const b of document.querySelectorAll("[data-key]")) {
     const k = b.dataset.key;
     b.addEventListener("pointerdown", (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); press(k); });
     b.addEventListener("pointerup", () => release(k));
     b.addEventListener("pointercancel", () => release(k));
     b.addEventListener("contextmenu", (e) => e.preventDefault());
+   }
   }
   const KB = {
     ArrowUp: "UP", ArrowDown: "DOWN", ArrowLeft: "LEFT", ArrowRight: "RIGHT", Enter: "ENT", NumpadEnter: "ENT",
@@ -463,8 +478,59 @@
     if (r && r.ok === false) alert(`Not deleted: ${r.error}`);
   });
 
+  // ------------------------------------------------------------- faces and themes
+  // A theme (art/faces/themes.json) = a face (a drawing with its layout) + colours for the drawing's CSS variables.
+  // The choice and the operator's own colours are kept in this browser, per radio.
+  const model = document.documentElement.dataset.radio || "d74", store = `radio-theme-${model}`;
+  const T = await (await fetch("/art/faces/themes.json")).json();
+  const themeSel = $("theme"), colorBox = $("theme-colors");
+  let chosen = { id: T.default, vars: {} }, faceNow = null, shownVars = [];
+  try { chosen = { ...chosen, ...JSON.parse(localStorage.getItem(store) || "{}") }; } catch (e) { /* private window */ }
+  const themes = T.themes.filter((t) => !t.radio || t.radio === model);
+  const faceUrl = (t) => (t.face === "radio" ? `/art/faces/${model}.json` : `/art/${t.face}`);
+  async function setTheme(id, vars) {
+    const t = themes.find((x) => x.id === id) || themes[0], url = faceUrl(t);
+    if (url !== faceNow) {
+      const L = await (await fetch(url)).json();
+      const svg = /\.svg$/.test(L.art) ? await (await fetch(`/art/${L.art}`)).text() : null;
+      for (const k of [...held.keys()]) release(k);
+      layout = L; faceNow = url; shownVars = [];
+      buildRadio(L, svg);
+      bindKnob(); bindEncoder(); bindKeys();
+    }
+    const skin = document.querySelector(".skin"), all = { ...(layout.vars || {}), ...(t.vars || {}), ...(vars || {}) };
+    for (const v of shownVars) skin.style.removeProperty(v);
+    shownVars = Object.keys(all);
+    for (const v of shownVars) skin.style.setProperty(v, all[v]);
+    if (t.page) document.documentElement.style.setProperty("--ink", t.page); else document.documentElement.style.removeProperty("--ink");
+    chosen = { id: t.id, vars: vars || {} };
+    try { localStorage.setItem(store, JSON.stringify(chosen)); } catch (e) { /* not kept */ }
+    themeSel.value = t.id;
+    document.body.dataset.theme = t.id;
+    colorBox.innerHTML = "";
+    if (!layout.vars) { colorBox.textContent = "This theme has fixed colours."; return; }
+    for (const [v, name] of T.colors) {
+      const l = document.createElement("label"), i = document.createElement("input");
+      i.type = "color"; i.value = all[v]; i.dataset.var = v;
+      i.addEventListener("input", () => { chosen.vars[v] = i.value; skin.style.setProperty(v, i.value);
+        try { localStorage.setItem(store, JSON.stringify(chosen)); } catch (e) { /* not kept */ } });
+      l.append(i, name); colorBox.append(l);
+    }
+    const b = document.createElement("button");
+    b.className = "tool"; b.textContent = "Reset colours"; b.id = "theme-reset";
+    b.addEventListener("click", () => setTheme(chosen.id, {}));
+    colorBox.append(b);
+  }
+  for (const t of themes) themeSel.add(new Option(t.name, t.id));
+  themeSel.addEventListener("change", () => setTheme(themeSel.value, {}));
+  $("theme-edit").addEventListener("click", () => {
+    const on = colorBox.classList.toggle("hidden");
+    $("theme-edit").classList.toggle("on", !on); refit();
+  });
+  await setTheme(chosen.id, chosen.vars);
+
   // for artwork scripts (art/panel.js) and tests; ptt_local = PTT held on this page (gates the microphone)
-  window.thd74 = { press, release, post, setVol, layout, state: () => ({ ...state, ptt_local: held.has("PTT") }) };
+  window.thd74 = { press, release, post, setVol, setTheme, get layout() { return layout; }, state: () => ({ ...state, ptt_local: held.has("PTT") }) };
   document.dispatchEvent(new CustomEvent("thd74:ready"));
   // keeps a server started with --idle-exit (the Windows launcher) alive while this page is open
   try { new EventSource("/api/presence"); } catch (e) { /* older browser: the server just stays up */ }

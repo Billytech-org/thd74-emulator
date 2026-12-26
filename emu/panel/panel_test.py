@@ -291,7 +291,7 @@ def main():
             base = f"http://127.0.0.1:{a.port}/"
             page.goto(base)
             page.wait_for_function("() => document.querySelector('.skin')?.dataset.art === 'loaded'", timeout=10000)
-            nat = page.evaluate("() => document.querySelector('.skin > .art').naturalWidth")
+            nat = page.evaluate("() => document.querySelector('.skin > .art svg')?.viewBox.baseVal.width || document.querySelector('.skin > .art').naturalWidth || 0")
             nkeys = page.locator("[data-key]").count()
             check("art loads, keys and knob placed", nat > 0 and nkeys == 24 and page.locator("#knob").count() == 1,
                   f"art {nat} px wide, {nkeys} keys")
