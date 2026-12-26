@@ -194,3 +194,25 @@ Where the time goes now (wasm, D75 lock-step, DSP side): the run loop ~39 %, `co
 ~13 %, the instruction bodies ~28 %. The radio's DSP code issues mostly one-instruction packets; per busy cycle the
 interpreter spends ~110 host instructions, so 1.0x needs a different execution model (packets translated into straight
 code with register writes scheduled at translation time), not more of these tweaks.
+
+### Iteration 8: where the DSP time goes, measured per path
+
+A multi-cycle NOP is now skipped to its end in one go (its last cycle no longer costs a pass of the run loop): DSP replay
+4 s 20.70 G -> 20.44 G host instructions (-1.3 %), wasm replay 2 s 14.72 G -> 14.49 G (-1.6 %); memory identical, C674x
+suite identical. In the Node lock-step D75 run (8 s, rx tone from 4 s) the whole process stays at 107.5 G instructions either
+way (same speaker output byte for byte), so this gives nothing measurable on the real workload.
+Profile with `step()` and `run_plain()` kept out of line (perf, instructions, replay 2 s): SPLOOP cycles (`step()`) 41 %,
+plain packets (`run_plain()`) 30 %, loads/stores 14 %, `exec_insn()` 5 %, NOP skipping 5 %. That is ~590 host instructions
+per SPLOOP cycle (6.9 M cycles) and ~150 per plain packet (21.3 M); roughly 80-100 host instructions per DSP instruction
+on both paths. Only 2.7 M of the 19.8 M fast ALU results per 2 s have no delay slots outside SPLOOP: the pending-write queue is
+fed mostly by loads, multiplies and float operations.
+Tried and dropped (memory identical in each case, all slower): zero-delay results written straight to the register when no
+other instruction of the packet reads it (+11 %, too few hits); a 16-bucket wheel with a register mask per due cycle
+(+5 % even with everything inlined: queue scan of ~4.5 entries is cheap, the bucket bookkeeping in pend() is not);
+packet-cache tags in a separate small array (+1 % instructions, cycles within noise); commit() leaving the entries
+before the first due one in place (+2 %). Profile-guided optimisation was not possible (no llvm-profdata on this host).
+Native determinism: two runs of thd7x-lite (D75, DSP simulator, 10 s) give identical speaker output and LCD; the speaker
+output is also identical to iteration 7's core. The LCD differs from a run a minute later only in the clock digits.
+Reference point: this host is a Xeon D-1541 (2.1 GHz, Broadwell) at load 10-17; the native replay runs at ~0.7-1.0x real
+time here. A current desktop core is typically 2-3x faster single-threaded, so sound near 1.0x on a visitor's desktop is
+plausible but NOT measured.
