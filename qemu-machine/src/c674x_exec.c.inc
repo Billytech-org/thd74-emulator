@@ -957,6 +957,25 @@ static int exec_insn(C674x *c, const C6xInsn *in, uint32_t next_pc)
     }
 }
 
+/* exec_insn() with the common forms dispatched inline (C6xInsn.xk) */
+static inline __attribute__((always_inline)) int exec_one(C674x *c, const C6xInsn *in, uint32_t next_pc)
+{
+    switch (in->xk) {
+    case XK_FAST:
+        if (cond_ccr(c, in)) {
+            exec_fast(c, in);
+        }
+        return 0;
+    case XK_MEM:
+        if (cond_ccr(c, in)) {
+            exec_mem(c, in);
+        }
+        return in->prot ? 4 : 0;
+    default:
+        return exec_insn(c, in, next_pc);
+    }
+}
+
 static void exec_table(C674x *c, const C6xInsn *in, const uint32_t *dlo)
 {
     const C6xForm *f = &c6x_forms[in->form];
@@ -2012,7 +2031,7 @@ static void step(C674x *c)
                     !(mask & in->umask)) {
                     continue;                   /* zero-trip SPLOOP: body as NOPs */
                 }
-                nn = exec_insn(c, in, next);
+                nn = exec_one(c, in, next);
                 c->insns++;
                 if (i < nmem && nn > nops) {
                     nops = nn;
@@ -2235,22 +2254,7 @@ static void run_plain(C674x *c, uint64_t end)
             for (int j = 0; j < e->k; j++) {
                 const C6xInsn *in = &e->in[j];
                 int nn;
-                switch (in->xk) {
-                case XK_FAST:
-                    if (cond_ccr(c, in)) {
-                        exec_fast(c, in);
-                    }
-                    continue;
-                case XK_MEM:
-                    if (cond_ccr(c, in)) {
-                        exec_mem(c, in);
-                    }
-                    nn = in->prot ? 4 : 0;
-                    break;
-                default:
-                    nn = exec_insn(c, in, e->next);
-                    break;
-                }
+                nn = exec_one(c, in, e->next);
                 if (nn > nops) {
                     nops = nn;
                 }
