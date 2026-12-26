@@ -37,7 +37,7 @@ const qom = (path, prop, val) => { const s = new TextEncoder().encode(`${path}\0
 let tone = null, toneAt = 0;
 if (toneArg) { const [f, at] = toneArg.split('@'); tone = new Int16Array(fs.readFileSync(f).buffer.slice(0)); toneAt = +at; }
 const bufA = mode === 2 ? A.e_alloc(1 << 20) : 0, bufD = mode === 2 ? D.e_alloc(2 << 20) : 0;
-const out = []; let tA = 0, tD = 0, msgs = 0, bytesTo = 0, bytesFrom = 0, toneOn = false, toneUntil = 0;
+const out = []; let tA = 0, tD = 0, tIn = 0, tRun = 0, tOut = 0, msgs = 0, bytesTo = 0, bytesFrom = 0, toneOn = false, toneUntil = 0;
 let gpio = 0x8800A080;
 const setGpio = () => qom('/machine/gpio', 'in0', '0x' + (gpio >>> 0).toString(16));
 let sec = 0, ss = 0, sn = 0;
@@ -63,8 +63,11 @@ for (let ms = 0; ms < secs * 1000; ms++) {
       A.e_dsp_sent(); bytesTo += n; msgs++;
       t0 = performance.now();
       if (D.e_dspw_in(bufD, n)) throw new Error('dspw_in');
+      const t1 = performance.now();
       D.e_dspw_run(1e9);
+      const t2 = performance.now();
       const rp = D.e_dspw_out(), rn = D.e_dspw_out_len();
+      tIn += t1 - t0; tRun += t2 - t1; tOut += performance.now() - t2;
       tD += performance.now() - t0;
       if (rn > 1 << 20) throw new Error('reply too big ' + rn);
       new Uint8Array(A.memory.buffer, bufA, rn).set(new Uint8Array(D.memory.buffer, rp, rn));
@@ -75,6 +78,7 @@ for (let ms = 0; ms < secs * 1000; ms++) {
   if (na) { const pcm = new Int16Array(D.memory.buffer, D.e_audio(), na).slice(); out.push(pcm); for (const x of pcm) { ss += x * x; sn++; } }
   if ((ms + 1) % 1000 === 0) { sec++; console.log(`t=${sec}s speaker RMS ${sn ? Math.round(Math.sqrt(ss / sn)) : '-'} samples ${sn}`); ss = 0; sn = 0; }
 }
+console.log(`DSP side: in ${(tIn/1000).toFixed(2)} s, run ${(tRun/1000).toFixed(2)} s, out ${(tOut/1000).toFixed(2)} s`);
 console.log(`mode ${mode}: ARM ${(tA / 1000).toFixed(1)} s, DSP side ${(tD / 1000).toFixed(1)} s, ${msgs} messages, ${(bytesTo / 1024).toFixed(0)} KB to the DSP, ${(bytesFrom / 1024).toFixed(0)} KB back` +
   (mode === 2 ? `, DSP cycle ${D.e_dspw_cycle()}, ext reads ${D.e_dspw_ext_reads()}, given up ${A.e_dsp_given_ms().toFixed(0)} ms, muted frames ${D.e_dspw_muted()}, CHIPSIG ops in/out(sets) ${Math.floor(D.e_dspw_ops()/1e6)}/${D.e_dspw_ops()%1e6}` : ''));
 if (outPath) fs.writeFileSync(outPath, Buffer.concat(out.map(a => Buffer.from(a.buffer))));
