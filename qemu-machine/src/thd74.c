@@ -52,6 +52,30 @@
 #include "ui/console.h"
 #include "thd74.h"
 
+/*
+ * Which radio this machine is (-M thd74 or -M thd75). The two share the SoC, the
+ * memory map and nearly every board detail; the differences are in thd7x_models.
+ */
+typedef struct Thd7xModel {
+    const char *name;           /* "TH-D74", "TH-D75" */
+    const char *fw_header;      /* firmware header string at flash 0x200080 */
+    bool sd_det;                /* GP8[10] SD_DET follows -drive if=sd (TH-D75) */
+    bool spi_rx_hold;           /* SPI keeps a second received word (TH-D75 SPI1 driver) */
+    const char *i2c_stubs;      /* default logging I2C0 stubs ("addr[:width],...") */
+} Thd7xModel;
+
+static const Thd7xModel thd7x_models[] = {
+    { "TH-D74", "EX-4409 Firmware", false, false, NULL },
+    /*
+     * TH-D75: 0x6B (E1 finding) written/read at 0xC00D7A7E/0xC00D7AA4/0xC00D7ACC in
+     * register pairs (0x00-0x0F, 0x20/0x21, 0x31-0x3B). A NACK there ends in a
+     * software reset loop. Identity unproven; the register pattern is consistent
+     * with a 16-bit-register USB-C charger IC. Stubbed by default.
+     */
+    { "TH-D75", "EX-5210 Firmware", true, true, "0x6b" },
+};
+static const Thd7xModel *thd7x_model = &thd7x_models[0];
+
 bool thd74_debug_on(const char *cat)
 {
     static const char *spec;
@@ -440,6 +464,15 @@ static void gpio_reset(DeviceState *dev)
     s->in[0] = 1u << 7 | 1u << 13 | 1u << 15 | 1u << 27 | 1u << 31;
     /* GP6[7] high: IC730 IRQN idle (pulled up, active low) */
     s->in[3] = 1u << 7;
+    /*
+     * TH-D75: GP8[10] = SD_DET (service manual MAIN UNIT 1/5: ball F2, MMCSD1_DAT[6]/
+     * LCD_MCLK pin-muxed as GPIO; firmware logical pin 63). High = card present: only
+     * then does the firmware power the slot and probe MMC/SD1. It follows -drive if=sd;
+     * override with THD74_GPIO_IN="4:0".
+     */
+    if (thd7x_model->sd_det && drive_get(IF_SD, 0, 0)) {
+        s->in[4] |= 1u << 10;
+    }
     while (in && *in) {
         char *end;
         unsigned long p = strtoul(in, &end, 0);
@@ -738,7 +771,7 @@ static void thd74_cpu_reset(void *opaque)
     cpu_set_pc(cs, THD74_DDR_BASE);
 }
 
-static void thd74_init(MachineState *machine)
+static void thd7x_init(MachineState *machine)
 {
     MemoryRegion *sysmem = get_system_memory();
     ARMCPU *cpu = ARM_CPU(cpu_create(machine->cpu_type));
@@ -795,8 +828,9 @@ static void thd74_init(MachineState *machine)
             error_report("thd74: cannot read the application from the flash image");
             exit(1);
         }
-        if (memcmp(app + 0x80, "EX-4409 Firmware", 16)) {
-            error_report("thd74: no EX-4409 firmware header at flash 0x200080");
+        if (memcmp(app + 0x80, thd7x_model->fw_header, 16)) {
+            error_report("thd74: no %s %.7s header at flash 0x200080 (is this a %s image?)",
+                         thd7x_model->name, thd7x_model->fw_header, thd7x_model->name);
             exit(1);
         }
         rom_add_blob_fixed("app-ddr", app, THD74_APP_COPY_SIZE, THD74_DDR_BASE);
@@ -862,6 +896,30 @@ static void thd74_init(MachineState *machine)
         qdev_prop_set_uint8(u, "address", 0x09);
         qdev_prop_set_uint8(u, "width", 2);
         i2c_slave_realize_and_unref(I2C_SLAVE(u), bus, &error_fatal);
+
+        /*
+         * Logging stubs for I2C0 users not modelled yet (TH-D75: one more than the
+         * D74). THD7X_I2C_STUBS="addr[:width],..." replaces the model's default list;
+         * every access is logged under -d unimp with the PC.
+         */
+        const char *stubs = getenv("THD7X_I2C_STUBS");
+        if (!stubs) {
+            stubs = thd7x_model->i2c_stubs;
+        }
+        for (const char *p = stubs; p && *p;) {
+            char *end;
+            unsigned a = strtoul(p, &end, 0), w = 1;
+            if (*end == ':') {
+                w = strtoul(end + 1, &end, 0);
+            }
+            u = qdev_new(TYPE_THD74_I2C_DEV);
+            g_autofree char *nm = g_strdup_printf("stub%02x", a);
+            qdev_prop_set_string(u, "name", nm);
+            qdev_prop_set_uint8(u, "address", a);
+            qdev_prop_set_uint8(u, "width", w);
+            i2c_slave_realize_and_unref(I2C_SLAVE(u), bus, &error_fatal);
+            p = *end == ',' ? end + 1 : NULL;
+        }
     }
 
     dev = qdev_new(TYPE_OMAPL138_I2C);
@@ -901,6 +959,7 @@ static void thd74_init(MachineState *machine)
         for (int i = 0; i < 2; i++) {
             spi = qdev_new(TYPE_OMAPL138_SPI);
             qdev_prop_set_uint32(spi, "index", i);
+            qdev_prop_set_bit(spi, "rx-hold", thd7x_model->spi_rx_hold);
             if (i == 0) {
                 /*
                  * IC725 ADS7961 on SPI0 CS0.  Mid-scale on most inputs for now;
@@ -1010,10 +1069,20 @@ static void thd74_init(MachineState *machine)
     qemu_register_reset(thd74_cpu_reset, cpu);
 }
 
-static void thd74_machine_init(MachineClass *mc)
+static void thd74_init(MachineState *machine)
 {
-    mc->desc = "Kenwood TH-D74 (TI OMAP-L138 ARM side, research)";
-    mc->init = thd74_init;
+    thd7x_model = &thd7x_models[0];
+    thd7x_init(machine);
+}
+
+static void thd75_init(MachineState *machine)
+{
+    thd7x_model = &thd7x_models[1];
+    thd7x_init(machine);
+}
+
+static void thd7x_machine_common(MachineClass *mc)
+{
     mc->default_cpu_type = ARM_CPU_TYPE_NAME("arm926");
     mc->max_cpus = 1;
     mc->default_cpus = 1;
@@ -1021,4 +1090,19 @@ static void thd74_machine_init(MachineClass *mc)
     mc->default_ram_id = "ddr";
 }
 
+static void thd74_machine_init(MachineClass *mc)
+{
+    mc->desc = "Kenwood TH-D74 (TI OMAP-L138 ARM side, research)";
+    mc->init = thd74_init;
+    thd7x_machine_common(mc);
+}
+
+static void thd75_machine_init(MachineClass *mc)
+{
+    mc->desc = "Kenwood TH-D75 (TI OMAP-L138 ARM side, research)";
+    mc->init = thd75_init;
+    thd7x_machine_common(mc);
+}
+
 DEFINE_MACHINE_ARM("thd74", thd74_machine_init)
+DEFINE_MACHINE_ARM("thd75", thd75_machine_init)

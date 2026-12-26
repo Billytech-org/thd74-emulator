@@ -9,6 +9,21 @@
 #include "qemu/osdep.h"
 #include "qemu/log.h"
 
+/*
+ * Guest PC of the current device access, for logs (under TCG it is TB-granular and may
+ * point a few instructions back; the lite build gives the exact PC).
+ */
+#ifdef THD7X_LITE
+uint32_t thd7x_lite_pc(void);
+#define thd7x_pc() thd7x_lite_pc()
+#else
+#include "hw/core/cpu.h"
+static inline uint32_t thd7x_pc(void)
+{
+    return current_cpu ? (uint32_t)current_cpu->cc->get_pc(current_cpu) : 0;
+}
+#endif
+
 /* Memory map */
 #define THD74_DDR_BASE        0xC0000000u   /* 64 MiB mobile DDR (IC701) */
 #define THD74_DDR_SIZE        (64u << 20)

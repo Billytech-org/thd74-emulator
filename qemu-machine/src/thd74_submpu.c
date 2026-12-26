@@ -32,6 +32,14 @@
  *              on (0xC00C3C6A); anything else, or nothing within 90 ticks
  *              (timer 0x52), refuses the transmission (0xC00C2FB8, 0x7F).
  *
+ * D75 seek (E2 part 4): the tuner (RTC6226) sits on the sub-MPU's I2C
+ * (I2CCKR/I2CDTR are inputs on the control unit side of CN4). [A/B] Seek sends
+ * "V50:1=;02:2613" (parameters, not decoded) and then "R" every 33 ms. Reply
+ * table 0xC00C1B94 adds '&' (0xC00C23FA: "&1" = failed, else "&0ffff" = found
+ * at ffff, digits '0'+nibble high first, like Q) and 'S' (0xC00C2494: "S0ffff"
+ * = current frequency; three equal readings in state 3 end the seek). The
+ * stand-in steps 100 kHz per R and answers '&' once fm-signal > 0x10.
+ *
  * Broadcast FM radio (Menu 700 "FM Radio Mode", 76-108 MHz, tuner IC674): the
  * firmware's receiver index 2. Turning it on sends "P1" (P0 turns it off),
  * then "Q" with the frequency in 10 kHz units as four digits, high nibble
@@ -56,7 +64,10 @@
  * No reply is needed for the PLL/IF register writes; the firmware never waits
  * for one. The stand-in logs the traffic (THD74_DEBUG=submpu), announces its
  * version and readings after the first command, repeats the readings every
- * second, answers P1, Q and T, and answers "0 to the first G after an E. Which
+ * second, answers P1, Q and T, and answers "0 to the first G after an E, or
+ * (the D75 order, E2 part 4: J2000 F00 w95 G>0 w95 K0000 a834 K0800 s.. t..
+ * E144000000) to the first E after a G. Without the second rule the D75 timed
+ * out in 0.9 s and dropped the transmission (FM and DV alike). Which
  * G writes the real sub-MPU answers is not known (the boot sends several,
  * and only task 15's state 8 acts on the reply), so the stand-in answers
  * only the one the transmit path waits for. The reading values are neutral
@@ -79,7 +90,10 @@ typedef struct {
     int len;
     bool started;
     bool tx_freq;               /* an E (TX frequency) came; the next G keys up */
+    bool tx_ctrl;               /* a G came with no E yet (the D75 order: G, then E) */
     uint8_t fm_signal;          /* first U reading: FM tuner signal strength */
+    uint16_t fm_freq;           /* last Q frequency, 10 kHz units */
+    bool fm_seek;               /* a V (D75 seek start) came; R polls step it */
     char destination;           /* market letter in the @ reply */
     GString *out;               /* replies not yet delivered to the UART */
 } SubMpuChardev;
@@ -115,6 +129,25 @@ static void submpu_readings(SubMpuChardev *s)
                   nib(SUBMPU_U2 >> 4), nib(SUBMPU_U2), 0 };
 
     submpu_say(s, u);
+}
+
+/* "&0ffff" (seek done at ffff) / "S0ffff" (seek at ffff), digits '0'+nibble, high first */
+static void submpu_fm_reply(SubMpuChardev *s, char tag)
+{
+    char r[7] = { tag, '0', nib(s->fm_freq >> 12), nib(s->fm_freq >> 8), nib(s->fm_freq >> 4),
+                  nib(s->fm_freq), 0 };
+
+    submpu_say(s, r);
+}
+
+static unsigned fm_digits(const char *d)
+{
+    unsigned v = 0;
+
+    for (int i = 0; i < 4 && d[i]; i++) {
+        v = v << 4 | ((d[i] - '0') & 0xF);
+    }
+    return v;
 }
 
 static void submpu_status(SubMpuChardev *s)
@@ -164,14 +197,38 @@ static void submpu_command(SubMpuChardev *s, const char *cmd)
     if (cmd[0] == 'P' && cmd[1] == '1') {
         submpu_say(s, "$0");
     } else if (cmd[0] == 'Q') {
+        if (strlen(cmd) >= 5) {
+            s->fm_freq = fm_digits(cmd + 1);
+        }
         submpu_say(s, "%0");
+    } else if (cmd[0] == 'V') {
+        s->fm_seek = true;          /* D75 seek ("V50:1=;02:2613" seen) */
+    } else if (cmd[0] == 'R' && !cmd[1] && s->fm_seek) {
+        /* one 100 kHz step per poll, 76-108 MHz wrap; stop on a station */
+        s->fm_freq = s->fm_freq >= 10800 ? 7600 : s->fm_freq + 10;
+        if (s->fm_signal > 0x10) {
+            s->fm_seek = false;
+            submpu_fm_reply(s, '&');
+        } else {
+            submpu_fm_reply(s, 'S');
+        }
     } else if (cmd[0] == 'T' && !cmd[1]) {
         submpu_readings(s);
     } else if (cmd[0] == 'E') {
-        s->tx_freq = true;
-    } else if (cmd[0] == 'G' && s->tx_freq) {
-        s->tx_freq = false;
-        submpu_say(s, "\"0");
+        if (s->tx_ctrl) {
+            /* D75 key-up: J2000 F00 w95 G>0 ... K0800 s.. t.. E144000000 */
+            s->tx_ctrl = false;
+            submpu_say(s, "\"0");
+        } else {
+            s->tx_freq = true;
+        }
+    } else if (cmd[0] == 'G') {
+        if (s->tx_freq) {       /* D74 order: N, E, then G */
+            s->tx_freq = false;
+            submpu_say(s, "\"0");
+        } else {
+            s->tx_ctrl = true;
+        }
     }
 }
 
@@ -204,6 +261,8 @@ static void submpu_reset(void *opaque)
     s->len = 0;
     s->started = false;
     s->tx_freq = false;
+    s->tx_ctrl = false;
+    s->fm_seek = false;
 }
 
 static bool submpu_open(Chardev *chr, ChardevBackend *backend, Error **errp)

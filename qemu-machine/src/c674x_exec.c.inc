@@ -1728,6 +1728,12 @@ static void sp_end_cycle(C674x *c)
                 c->sp.term_k = k;
                 if (!c->sp.loading) {
                     sp_reload_test(c, k);
+                } else if (c->sp.creg && c->sp.kind != 2 && c->sp.cond[(k - 3) & 3]) {
+                    /* the count ran out while the first iteration is still loading
+                     * (body longer than ILC * ii; Dp1.01 FIR kernel 0x1181CF60, D30):
+                     * the reload condition is decided here all the same; the reload
+                     * itself waits for SPMASKR in the post-loop code */
+                    c->sp.reload_ok = true;
                 }
             } else {
                 c->cr[CR_ILC]--;
@@ -1833,8 +1839,11 @@ static void step(C674x *c)
             c->pc = c->br[i].to;
             c->nop_left = 0;
             c->idle = false;
-            if (c->sp.active && c->sp.reloaded && !c->sp.terminated &&
-                c->sp.k - c->sp.base < c->sp.dynlen) {
+            /* also while a reloaded invocation whose count ran out inside its first
+             * iteration still drains (D30: Dp1.01 FIR 0x1181CF60, ILC 5, ii 3, body 16) */
+            if (c->sp.active && c->sp.reloaded &&
+                (c->sp.terminated ? c->sp.k < sp_inv_end(c, c->sp.base, c->sp.started, c->sp.zero)
+                                  : c->sp.k - c->sp.base < c->sp.dynlen)) {
                 c->sp.fetch = false;            /* outer-loop branch of a reload: PC waits at the target */
             } else {
                 c->sp.active = false;

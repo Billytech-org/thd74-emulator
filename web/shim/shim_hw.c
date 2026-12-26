@@ -471,3 +471,9 @@ MachineState *shim_machine_create(const char *name)
 int qemu_socket(int domain, int type, int protocol) { (void)domain; (void)type; (void)protocol; errno = ENOSYS; return -1; }
 bool qemu_set_blocking(int fd, bool block, Error **errp) { (void)fd; (void)block; (void)errp; return true; }
 int socket_set_nodelay(int fd) { (void)fd; return 0; }
+
+/* thd74.h thd7x_pc(): the guest PC for device logs */
+uint32_t thd7x_lite_pc(void)
+{
+    return the_core.r[15];
+}

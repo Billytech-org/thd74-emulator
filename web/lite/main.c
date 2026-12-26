@@ -56,23 +56,49 @@ static void add_ev(const char *spec)
     g_strfreev(f);
 }
 
-/* Idle hints: firmware whose idle task polls. Armed only if the code at both addresses matches. */
-static const struct { const char *what; uint32_t branch, target; uint16_t branch_insn, target_insn; } idle_hints[] = {
-    { "TH-D74 V1.11 idle task", 0xC00A8358, 0xC00A8312, 0xE7DB, 0x7820 },
-};
+#include "idle_hints.h"
 static void arm_idle_hint(ArmCpu *cpu)
 {
     for (size_t i = 0; i < ARRAY_SIZE(idle_hints); i++) {
         uint16_t b = 0, t = 0;
         address_space_read(&address_space_memory, idle_hints[i].branch, MEMTXATTRS_UNSPECIFIED, &b, 2);
         address_space_read(&address_space_memory, idle_hints[i].target, MEMTXATTRS_UNSPECIFIED, &t, 2);
-        if (b == idle_hints[i].branch_insn && t == idle_hints[i].target_insn) {
+        uint16_t b2 = 0;
+        if (idle_hints[i].branch2)
+            address_space_read(&address_space_memory, idle_hints[i].branch2, MEMTXATTRS_UNSPECIFIED, &b2, 2);
+        if (b == idle_hints[i].branch_insn && t == idle_hints[i].target_insn &&
+            (!idle_hints[i].branch2 || b2 == idle_hints[i].branch2_insn)) {
+            cpu->idle_branch2 = idle_hints[i].branch2;
             cpu->idle_branch = idle_hints[i].branch;
             cpu->idle_target = idle_hints[i].target;
             fprintf(stderr, "idle hint: %s\n", idle_hints[i].what);
             return;
         }
     }
+}
+
+/* THD7X_PROF: where a busy firmware spends its time (pc, lr of the slice ends) */
+static struct { uint32_t pc, lr; unsigned n; } prof_tab[4096];
+static int prof_n;
+static void prof_add(uint32_t pc, uint32_t lr)
+{
+    pc &= ~0x3Fu;                                        /* 64-byte buckets */
+    for (int i = 0; i < prof_n; i++)
+        if (prof_tab[i].pc == pc) { prof_tab[i].n++; prof_tab[i].lr = lr; return; }
+    if (prof_n < 4096) prof_tab[prof_n++] = (typeof(prof_tab[0])){ pc, lr, 1 };
+}
+static int prof_cmp(const void *a, const void *b)
+{
+    return (int)((const typeof(prof_tab[0]) *)b)->n - (int)((const typeof(prof_tab[0]) *)a)->n;
+}
+static void prof_dump(void)
+{
+    unsigned tot = 0;
+    if (!prof_n) return;
+    for (int i = 0; i < prof_n; i++) tot += prof_tab[i].n;
+    qsort(prof_tab, prof_n, sizeof(prof_tab[0]), prof_cmp);
+    for (int i = 0; i < prof_n && i < 20; i++)
+        fprintf(stderr, "prof %08x %5.1f%% (lr %08x)\n", prof_tab[i].pc, 100.0 * prof_tab[i].n / tot, prof_tab[i].lr);
 }
 
 int main(int argc, char **argv)
@@ -160,8 +186,12 @@ int main(int argc, char **argv)
             if ((long long)cpu->insns < trace_at) budget = trace_at - cpu->insns;
             else { cpu->trace = 1; cpu->trace_fp = stdout; budget = 300; trace_at = -1; }
         } else if (cpu->trace == 1) { cpu->trace = 0; }
+        static int prof = -1;
+        if (prof < 0) prof = getenv("THD7X_PROF") != NULL;
+        if (prof && budget > 997) budget = 997;               /* PC sampling: THD7X_PROF=1 */
         shim_insn_base = cpu->insns;
         uint64_t n = arm_run(cpu, budget);
+        if (prof && !cpu->halted) prof_add(cpu->r[15], cpu->r[14]);
         shim_virtual_ns += n * ns_per_insn;
         shim_insn_base = cpu->insns;
         if (cpu->halted && (int64_t)n < budget) {          /* WFI: jump to the next timer */
@@ -178,6 +208,7 @@ int main(int argc, char **argv)
             shim_virtual_ns * 1e-9, idle_ns * 1e-9, w, shim_virtual_ns * 1e-9 / w,
             (unsigned long long)cpu->insns, cpu->insns / w / 1e6, cpu->r[15]);
     fprintf(stderr, "idle hint taken %llu times\n", (unsigned long long)cpu->idle_hits);
+    prof_dump();
     dump_lcd(out);
     if (wout) {
         FILE *o = fopen(wout, "wb");

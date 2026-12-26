@@ -41,6 +41,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(SpiState, OMAPL138_SPI)
 
 struct SpiState {
     SysBusDevice parent_obj;
+    bool rx_hold;           /* property "rx-hold" (TH-D75 machine): keep a second word, no overrun */
+    uint32_t rxq;           /* TH-D75: second received word (shift register), 0 = none */
     MemoryRegion iomem;
     qemu_irq irq, dmareq[2];
     uint32_t index, idle;
@@ -130,7 +132,13 @@ static void spi_transfer(SpiState *s, uint16_t tx)
         }
     }
     if (!(s->gcr1 & GCR1_ENABLE)) {
-        qemu_log_mask(LOG_GUEST_ERROR, "spi%u: write while disabled\n", s->index);
+        /* TH-D75 SPI1 init writes SPIDAT1 (CS/format defaults) before SPIEN: nothing is shifted */
+        if (s->index == 1) {
+            qemu_log_mask(LOG_GUEST_ERROR, "spi1: write while disabled (ignored) pc~0x%08x\n",
+                          thd7x_pc());
+            return;
+        }
+        /* SPI0: the D74 model shifts anyway (ADC scans rely on it); not logged */
     }
     uint16_t rx = s->idle;
 
@@ -138,9 +146,25 @@ static void spi_transfer(SpiState *s, uint16_t tx)
     if (cs >= 0 && cs == s->adc_cs) {
         rx = ads7961_frame(s, tx);
     }
+    if (s->index == 1) {        /* SPI1: new on the TH-D75, slave unknown: log every word */
+        qemu_log_mask(LOG_UNIMP, "spi1: cs%d fmt%u tx 0x%04x rx 0x%04x%s pc~0x%08x\n", cs,
+                      (s->dat1 >> 24) & 3, tx, rx, (s->dat1 & (1u << 28)) ? " cshold" : "",
+                      thd7x_pc());
+    }
     thd74_debug("spi", "spi%u cs%d fmt%u tx 0x%04x rx 0x%04x%s", s->index, cs,
                 (s->dat1 >> 24) & 3, tx, rx,
                 (s->dat1 & (1u << 28)) ? " (cshold)" : "");
+    if (s->rx_hold && !(s->buf & BUF_RXEMPTY) && !(s->int0 & INT0_DMAREQEN) && !s->rxq) {
+        /*
+         * TH-D75 SPI1 driver (0xC00DA344) writes word 2 as soon as TXINT says
+         * the TX buffer is free, then reads RX twice: the real SPI keeps word 2
+         * in the shift register until BUF is read. Hold it instead of overrun.
+         */
+        s->rxq = 0x10000u | rx;
+        s->flg |= FLG_TXINT;
+        spi_update(s);
+        return;
+    }
     if (!(s->buf & BUF_RXEMPTY)) {
         s->buf |= BUF_RXOVR;
         s->flg |= 1u << 6;                      /* OVRNINTFLG */
@@ -176,6 +200,11 @@ static uint64_t spi_read(void *opaque, hwaddr off, unsigned size)
         if ((off & 3) < 2) {                     /* reading RXDATA consumes it */
             s->buf = BUF_RXEMPTY;
             s->flg &= ~(FLG_RXINT | (1u << 6));
+            if (s->rxq) {                        /* shift register -> BUF */
+                s->buf = s->rxq & 0xffff;
+                s->rxq = 0;
+                s->flg |= FLG_RXINT;
+            }
             spi_update(s);
         }
         break;
@@ -222,6 +251,7 @@ static void spi_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
             s->gcr1 = s->int0 = s->lvl = 0;
             s->flg = FLG_TXINT;
             s->buf = BUF_RXEMPTY;
+            s->rxq = 0;
         }
         break;
     case 0x04: merge(&s->gcr1, off, val, size); break;
@@ -280,6 +310,7 @@ static void spi_reset(DeviceState *dev)
     memset(s->fmt, 0, sizeof(s->fmt));
     s->flg = FLG_TXINT;
     s->buf = BUF_RXEMPTY;
+    s->rxq = 0;
     s->adc_mode = 2;                            /* ADS79xx power-up: auto-1, all channels */
     s->adc_manual = s->adc_next = s->adc_out = 0;
     s->adc_last = 15;
@@ -344,6 +375,7 @@ static void spi_init(Object *obj)
 static const Property spi_props[] = {
     DEFINE_PROP_UINT32("index", SpiState, index, 0),
     DEFINE_PROP_UINT32("idle", SpiState, idle, 0),
+    DEFINE_PROP_BOOL("rx-hold", SpiState, rx_hold, false),
     DEFINE_PROP_INT32("adc-cs", SpiState, adc_cs, -1),
     DEFINE_PROP_STRING("adc", SpiState, adc_prop),
 };

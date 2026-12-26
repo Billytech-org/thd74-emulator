@@ -105,7 +105,8 @@ static void do_start(I2cState *s)
     thd74_debug("i2c", "i2c%u START 0x%02x %s cnt=%u mdr=0x%04x", s->index, addr,
                 rd ? "read" : "write", s->left, s->mdr);
     if (i2c_start_transfer(s->bus, addr, rd)) {
-        qemu_log_mask(LOG_GUEST_ERROR, "i2c%u: NACK from 0x%02x\n", s->index, addr);
+        qemu_log_mask(LOG_GUEST_ERROR, "i2c%u: NACK from 0x%02x %s pc~0x%08x\n", s->index, addr,
+                      rd ? "read" : "write", thd7x_pc());
         thd74_debug("i2c", "i2c%u NACK 0x%02x", s->index, addr);
         s->stat |= NACK | BB;
         s->active = true;
@@ -327,6 +328,8 @@ static uint8_t dev_recv(I2CSlave *i2c)
     uint8_t v = d->width == 2 ? (d->byte ? r : r >> 8) : r;
 
     if (d->byte == 0) {
+        qemu_log_mask(LOG_UNIMP, "i2c stub %s(0x%02x): read reg 0x%02x = 0x%x pc~0x%08x\n",
+                      d->name, i2c->address, d->ptr, r, thd7x_pc());
         thd74_debug("i2c", "  %s(0x%02x) read  reg 0x%02x = 0x%0*x", d->name, i2c->address,
                     d->ptr, d->width * 2, r);
     }
@@ -352,6 +355,8 @@ static int dev_send(I2CSlave *i2c, uint8_t data)
         return 0;
     }
     d->byte = 0;
+    qemu_log_mask(LOG_UNIMP, "i2c stub %s(0x%02x): write reg 0x%02x = 0x%x pc~0x%08x\n",
+                  d->name, i2c->address, d->ptr, d->acc, thd7x_pc());
     thd74_debug("i2c", "  %s(0x%02x) write reg 0x%02x = 0x%0*x", d->name, i2c->address,
                 d->ptr, d->width * 2, d->acc);
     d->regs[d->ptr++] = d->acc;

@@ -232,6 +232,9 @@ static void edma_transfer(C6xDsp *d, int ch)
         if (!(opt & 8)) {                       /* not STATIC: link or null */
             if (link != 0xffff) {
                 memcpy(p, d->edma.param + (link & 0x3fe0), 32);
+                /* E2: name each ping-pong buffer once (receive: destination, transmit: source) */
+                dlog_once(d, ch ? "edma: buffer 0x%08x (transmit, ch %u)" : "edma: buffer 0x%08x (receive, ch %u)",
+                          ch ? p[P_SRC] : p[P_DST], ch);
                 if ((link & 0x3fe0) >= 128 * 32) {
                     dlog(d, "edma: link %04x out of range (ch %u)", link, ch);
                 }
@@ -434,6 +437,16 @@ static void mcasp_gbl(C6xDsp *d, uint32_t v)
         }
         dlog(d, "mcasp: running, slot every %u cycles, %u slots", (uint32_t)d->mcasp.slot_cycles,
              d->mcasp.nslots);
+        {
+            uint32_t txm = 0, rxm = 0;
+            for (int i = 0; i < d->mcasp.ntx; i++) {
+                txm |= 1u << d->mcasp.tx_ser[i];
+            }
+            for (int i = 0; i < d->mcasp.nrx; i++) {
+                rxm |= 1u << d->mcasp.rx_ser[i];
+            }
+            dlog(d, "mcasp: serializer mask tx 0x%04x rx 0x%04x (SRCTL mode 1/2)", txm, rxm);
+        }
     }
     if (tx && !d->mcasp.tx_on) {
         d->mcasp.tx_on = true;

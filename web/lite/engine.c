@@ -41,9 +41,7 @@ static char strbuf[4096];
 static char outbuf[4096];
 static int outlen;
 
-static const struct { uint32_t branch, target; uint16_t bi, ti; } idle_hints[] = {
-    { 0xC00A8358, 0xC00A8312, 0xE7DB, 0x7820 },          /* TH-D74 V1.11 idle task */
-};
+#include "idle_hints.h"
 
 static void serial_out(void *opaque, const uint8_t *buf, int len)
 {
@@ -54,11 +52,15 @@ void *X(e_alloc)(uint32_t n) { return g_malloc0(n); }
 char *X(e_str)(void) { return strbuf; }
 uint32_t X(e_strmax)(void) { return sizeof(strbuf); }
 
-/* flash image already copied to the buffer from e_alloc. machine: 0 = thd74. returns 0 ok */
+/*
+ * flash image already copied to the buffer from e_alloc. machine: 0 = thd74, 1 = thd75, -1 = from the
+ * firmware header at flash 0x200080 (EX-4409 TH-D74, EX-5210 TH-D75). returns 0 ok
+ */
 int X(e_load)(uint8_t *image, uint32_t size, int machine, int dsp)
 {
-    (void)machine;
-    if (cpu) return -1;                                  /* one machine per instance */
+    if (cpu) return -1;
+    if (machine < 0)
+        machine = size >= 0x200090 && !memcmp(image + 0x200080, "EX-5210", 7) ? 1 : 0;                                  /* one machine per instance */
     if (dsp) {                                           /* the DSP simulator: sound, slower */
         shim_global_set("thd74-dsp.sim=on");
         shim_global_set("thd74-dsp.audio-out-gate=on");
@@ -69,13 +71,18 @@ int X(e_load)(uint8_t *image, uint32_t size, int machine, int dsp)
     flash_size = size;
     flash_blk = shim_drive_attach(IF_PFLASH, 0, flash, size, "flash");
     for (int i = 0; i < 3; i++) shim_serial[i] = shim_chardev_host("serial", serial_out, NULL);
-    if (!shim_machine_create("thd74")) return -2;
+    if (!shim_machine_create(machine == 1 ? "thd75" : "thd74")) return -2;
     cpu = shim_cpu->core;
     for (size_t i = 0; i < ARRAY_SIZE(idle_hints); i++) {
         uint16_t b = 0, t = 0;
         address_space_read(&address_space_memory, idle_hints[i].branch, MEMTXATTRS_UNSPECIFIED, &b, 2);
         address_space_read(&address_space_memory, idle_hints[i].target, MEMTXATTRS_UNSPECIFIED, &t, 2);
-        if (b == idle_hints[i].bi && t == idle_hints[i].ti) {
+        uint16_t b2 = 0;
+        if (idle_hints[i].branch2)
+            address_space_read(&address_space_memory, idle_hints[i].branch2, MEMTXATTRS_UNSPECIFIED, &b2, 2);
+        if (b == idle_hints[i].branch_insn && t == idle_hints[i].target_insn &&
+            (!idle_hints[i].branch2 || b2 == idle_hints[i].branch2_insn)) {
+            cpu->idle_branch2 = idle_hints[i].branch2;
             cpu->idle_branch = idle_hints[i].branch;
             cpu->idle_target = idle_hints[i].target;
         }
