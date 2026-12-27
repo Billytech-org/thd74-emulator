@@ -474,3 +474,39 @@ Tried and dropped (each measured, then reverted):
 Where the rest of `step()` goes now (10 s live): 4.4 M cycles after the kernel while memory fetch is back on (epilog
 with the post-loop code), 2.5 M reloaded (nested-loop) cycles, 1.1 M plain packets `run_plain()` declines, 0.36 M loading.
 Not a user-visible gain on its own; the pages are not offered for publishing.
+
+### Iteration 15: threaded dispatch (native only); cheaper DSP worker messages (wasm)
+
+Each decoded C674x instruction now carries its handler (`C6xInsn.fn`), chosen at decode by `set_fn()` (and again by
+`epc_direct()`) from the dispatch kind, the mnemonic, the operand kinds (both registers or not), the condition (none or
+a register) and whether the result goes straight to the register file: `exec_one()` is one indirect call, with no `xk`
+switch, no mnemonic switch, and the delay a constant. Handlers exist for the 45 fast ALU forms (8 variants each, from
+one macro list), loads and stores per mnemonic (`exec_mem_k()` inlined with the mnemonic constant), NOP/MVK/MVKH and
+the hand-decoded forms (B, BNOP, BDEC, BPOS, CALLP, ADDKPC, ADDK, ADDA*L, EXTK/EXTUK/SETK/CLRK, SPLOOP markers);
+everything else goes through the old switch (`exec_xk()`). `-DNO_FN` is the iteration 14 code and layout;
+`-DFN_SWITCH` dispatches the same handlers, always inlined, through one switch on an index (`C6xInsn.fop`).
+Native (TH-D75 live benchmark, 10 s, gcc -O2, perf host instructions):
+| | squelch open | squelch closed | speaker |
+|---|---|---|---|
+| 6f8c99e (iteration 14) | 76.71 G | 66.54 G | |
+| ALU handlers (7dfbb92) | 74.84 G | 65.37 G | identical |
+| + loads/stores per mnemonic (3174a79) | 73.66 G | 64.38 G | identical |
+| + hand-decoded forms (7dfcbbb) | 72.58 G | 63.46 G | identical |
+| FN_SWITCH (same handlers, one switch) | 76.89 G | | identical |
+About 5.4 % (open) / 4.6 % (closed) fewer host instructions, cycles -3..-6 %. C674x suite 12/12 PASS after each step;
+TH-D74 8 s native: speaker and LCD identical to the iteration 14 build. The QEMU build (desktop and Windows) uses the
+handlers; it compiles (only the two old warnings) and TH-D75 V1.03 boots with the DSP keeping up (load 5.5 %,
+behind ~0 ms; 25 s, `THD74_DEBUG=dsp`). Windows cross build NOT rerun.
+
+In wasm (zig cc / clang, V8 in Node 22) none of it pays: Node lock-step TH-D75 12 s (`node_dsp2.mjs ... 12 2
+tone.raw@8`), whole process host instructions: iteration 14 119.95 G; handler pointers 123.35 G (and a 2.4 MB wasm
+instead of 1.9 MB); FN_SWITCH 121.86 G (5.1 MB wasm); loads/stores per mnemonic inside the old switch 121.57 G. A 1 s
+run shows about 0.5-0.8 G of each of these is the fixed cost of compiling the larger module; the rest is still a loss.
+So `web/engine/build.py` and `web/build_wasm.sh` build with `-DNO_FN`: 120.3 G (layout as iteration 14).
+
+Where the wasm time goes (V8 `--perf-basic-prof`, same run): `c674x_run` 39 %, `exec_mem` 9 %, ARM (`arm_run`,
+`exec_thumb`, `fetch`, `ldm_stm`, `rd`, `wr`) 27 %, `run_loading` 4.6 %, and the DSP worker messages 7.2 %
+(`thd74_dsp_remote_out` 3.7 % + `e_dspw_out` 3.5 %): both sides diff 896 KB of windows against their shadow copies for
+every one of the 2369 messages. They now skip equal 128-byte blocks first (f5ff13a): 120.3 -> 114.5 G (-4.8 %),
+speaker md5 identical; the two functions fall to 2.3 %. 512-byte blocks: 116.2 G (worse, dropped).
+Not offered for publishing on its own (about 5 % in wasm; the pages are not rebuilt).
