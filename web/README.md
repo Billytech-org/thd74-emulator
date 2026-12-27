@@ -410,3 +410,31 @@ speaker identical, but 80.2 -> 82.8 G host instructions, since every pending wri
 in the translator, decided per operation at translation time, not as a run-time flag.
 Final pages of this iteration (da4628b, not offered for publishing): chromium_sound.py d74 PASS (0.49x, load 5.9) and d75
 PASS (0.51x, load 11.6): the same range as 40fea93 on this host.
+
+### Iteration 13: delay-0 results straight to the register file, decided per packet record
+
+A first piece of the packet translator. When `run_plain()` makes a packet record, `epc_direct()` marks the instructions
+whose result has no delay slots (fast table forms with delay 0, MVK/MVKH, the base update of `*R++`-style loads and
+stores) and goes to a register that no other instruction of the packet reads or writes. They get their own dispatch
+kinds (`XK_FASTD`, `XK_MVKD`, `XK_MVKHD`, `XK_MEMD`) that write `c->r[]` at issue instead of queueing a pending write.
+That is the same thing, because a delay-0 write becomes visible at the start of the next cycle, and nothing runs
+between the issue and that commit in `run_plain()` (a deferred DP stage or an interrupt makes it return first).
+Reads are known exactly for the fast forms, MVK/MVKH, NOP, loads and stores. For anything `exec_insn()` runs, every
+register field counts as read, with the other half of a pair, plus CALLP's B3/A3. Two writes to one register in one
+cycle are not allowed by the ISA and are left alone anyway. The marks live only in the record copies; `step()` and
+the loop buffer keep the plain kinds. `-DNO_EPC_DIRECT` turns it off.
+Per 10 s live: 47 M fast, 13.5 M MVK, 3.6 M MVKH and 12.5 M base updates now skip the queue; 222 M pending writes remain.
+Measured (TH-D75 live benchmark, 10 s, perf host instructions; host load 14-19, so the cycle counts mean little):
+| | squelch open | squelch closed | speaker |
+|---|---|---|---|
+| 40bfd50 (iteration 12) | 80.22 G | 69.48 G | |
+| fast/MVK/MVKH, known packets only | 78.08 G | 67.81 G | identical |
+| + load/store base updates (1c0ed12) | 77.88 G | 67.28 G | identical |
+| + every exec_insn() packet, conservative reads (2224838) | 77.80 G | 67.21 G | identical |
+So it is about 3 % fewer host instructions. C674x suite 12/12 PASS. Node wasm (`node_dsp2.mjs ... 12 2 tone.raw@8`):
+speaker md5 eea15a46... (identical); DSP side 27.7 / 29.2 s against 28.4 / 28.6 s for iteration 12, inside the noise of
+a host at load 19. The wasm grows by 37 KB (the direct variants of exec_fast/exec_mem are inlined).
+Tried and dropped: the same marks per SPLOOP kernel stage in `run_kernel()` (copies of the stage's instructions).
+It made things worse: 78.53 / 67.51 G, because the lists are rebuilt for every loop invocation and the loops run only
+a few iterations, so the O(n²) check costs more than it saves.
+Not a user-visible gain on its own; the pages are not offered for publishing.
