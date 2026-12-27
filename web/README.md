@@ -404,3 +404,9 @@ costs is the interpretation itself: reading the 80-byte `C6xInsn` fields, two le
 queue for every result. The next step is the packet translator: per record, pre-resolved operations (handler
 pointer, operand pointers, the condition folded into the handler), results with no delay slots written straight to
 a shadow register file at the end of the packet, and SPLOOP loading recorded once per loop address and replayed.
+Tried and dropped: writing results without delay slots straight to the register file in packets where no other
+instruction reads them (checked per record at creation, and only when no earlier write is due in the next cycle):
+speaker identical, but 80.2 -> 82.8 G host instructions, since every pending write pays the extra test. It belongs
+in the translator, decided per operation at translation time, not as a run-time flag.
+Final pages of this iteration (da4628b, not offered for publishing): chromium_sound.py d74 PASS (0.49x, load 5.9) and d75
+PASS (0.51x, load 11.6): the same range as 40fea93 on this host.
