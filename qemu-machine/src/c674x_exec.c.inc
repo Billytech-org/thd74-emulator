@@ -1604,14 +1604,22 @@ static const C6xFP *get_fp(C674x *c, uint32_t fp)
     return e;
 }
 
+static void c674x_flush_epc(C674x *c)
+{
+    for (uint32_t i = 0; i < C6X_EPC_SIZE; i++) {
+        c->eptab[i].pc = 1;
+    }
+    c->epa_used = 0;
+    c->epa_resets++;
+}
+
 void c674x_flush_decode(C674x *c)
 {
     for (uint32_t i = 0; i <= c->fpcache_mask; i++) {
         c->fpcache[i].addr = 1;
     }
-    for (uint32_t i = 0; i < C6X_EPC_SIZE; i++) {
-        c->epcache[i].pc = 1;
-    }
+    c674x_flush_epc(c);
+    c->epa_resets--;
 }
 
 /*
@@ -2169,7 +2177,8 @@ void c674x_init(C674x *c, const C6xMem *mem)
     c->mem = *mem;
     c->fpcache_mask = 8191;
     c->fpcache = calloc(c->fpcache_mask + 1, sizeof(C6xFP));
-    c->epcache = calloc(C6X_EPC_SIZE, sizeof(C6xEPC));
+    c->eptab = calloc(C6X_EPC_SIZE, sizeof(C6xEPSlot));
+    c->eparena = malloc(C6X_EPA_SIZE);
     c->pg = calloc(1 << 16, sizeof(uintptr_t));
     for (int i = 0; i < c->mem.nram; i++) {
         uint32_t b = c->mem.ram[i].base, sz = c->mem.ram[i].size;
@@ -2189,8 +2198,10 @@ void c674x_free(C674x *c)
 {
     free(c->fpcache);
     c->fpcache = NULL;
-    free(c->epcache);
-    c->epcache = NULL;
+    free(c->eptab);
+    c->eptab = NULL;
+    free(c->eparena);
+    c->eparena = NULL;
 }
 
 void c674x_reset(C674x *c, uint32_t pc)
@@ -2325,8 +2336,9 @@ static void run_plain(C674x *c, uint64_t end)
         }
 
         uint32_t pc = c->pc;
-        C6xEPC *e = &c->epcache[epc_hash(pc)];
-        if (e->pc == pc) {
+        C6xEPSlot *es = &c->eptab[epc_hash(pc)];
+        if (es->pc == pc) {
+            const C6xEPC *e = (const C6xEPC *)(c->eparena + es->off);
             int nops = 0;
             PC_COUNT(c, pc);
             c->packets++;
@@ -2384,6 +2396,11 @@ static void run_plain(C674x *c, uint64_t end)
         }
         if (k <= C6X_EPC_MAX) {
             /* keep a copy for next time, in issue order (stores last) */
+            uint32_t sz = (offsetof(C6xEPC, in) + k * sizeof(C6xInsn) + 15) & ~15u;
+            if (c->epa_used + sz > C6X_EPA_SIZE) {
+                c674x_flush_epc(c);
+            }
+            C6xEPC *e = (C6xEPC *)(c->eparena + c->epa_used);
             int m = 0;
             for (int j = 0; j < k; j++) {
                 if (!ep[j]->st) {
@@ -2398,6 +2415,9 @@ static void run_plain(C674x *c, uint64_t end)
             e->pc = pc;
             e->next = next;
             e->k = k;
+            es->pc = pc;
+            es->off = c->epa_used;
+            c->epa_used += sz;
             continue;           /* issue it from the copy */
         }
         int nops = 0, nst = 0;

@@ -104,11 +104,22 @@ typedef struct C6xInsn {
 #define C6X_EPC_MAX 8
 #define C6X_EPC_SIZE 16384
 typedef struct C6xEPC {
-    uint32_t pc;            /* 1 = empty */
+    uint32_t pc;
     uint32_t next;
     uint8_t k;
-    C6xInsn in[C6X_EPC_MAX];
+    C6xInsn in[];           /* k of them */
 } C6xEPC;
+/*
+ * The packets sit one after another in an arena, in the order they were
+ * first run (code that runs together lies together: a few hundred KB for the
+ * hot set instead of a 9 MB table of fixed slots); a small hash table maps
+ * pc -> record. A full arena starts over.
+ */
+typedef struct C6xEPSlot {
+    uint32_t pc;            /* 1 = empty */
+    uint32_t off;           /* record offset in the arena */
+} C6xEPSlot;
+#define C6X_EPA_SIZE (4u << 20)
 
 typedef struct C6xMem {
     void *opaque;
@@ -210,7 +221,9 @@ typedef struct C674x {
     struct C6xFP *fpcache;
     uint32_t fpcache_mask;
     /* run_plain()'s execute packets: pc -> copies of their instructions */
-    struct C6xEPC *epcache;
+    C6xEPSlot *eptab;
+    uint8_t *eparena;
+    uint32_t epa_used, epa_resets;
     /* RAM pages of 64 KB wholly inside one mem.ram range: host - base, 0 if not */
     uintptr_t *pg;
 
