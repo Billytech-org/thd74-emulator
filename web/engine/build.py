@@ -9,8 +9,10 @@ M = WEB.parent / 'qemu-machine' / 'src'
 OUT = HERE / 'dist'
 OBJ = OUT / 'obj'
 CC = [sys.executable, '-m', 'ziglang', 'cc', '-target', 'wasm32-wasi']
-CFLAGS = ['-O2', '-std=gnu11', '-DTHD7X_LITE', '-D_WASI_EMULATED_SIGNAL', '-DNO_FN', f'-I{WEB}/shim/include', f'-I{M}']
-CFLAGS += os.environ.get("THD7X_WASM_CFLAGS", "").split()     # experiments (remove dist/obj/c674x.o first)
+OPT = os.environ.get('THD7X_WASM_OPT', '-O2')                     # experiments: zig cc keeps the first -O
+CFLAGS = [OPT, '-std=gnu11', '-DTHD7X_LITE', '-D_WASI_EMULATED_SIGNAL', '-DNO_FN', f'-I{WEB}/shim/include', f'-I{M}']
+XFLAGS = os.environ.get("THD7X_WASM_CFLAGS", "").split()       # experiments (remove dist/obj first); also linked with
+CFLAGS += XFLAGS
 srcs = [WEB / 'lite' / 'engine.c', WEB / 'core' / 'arm926.c', *sorted((WEB / 'shim').glob('*.c')),
         *sorted(M.glob('omapl138_*.c')), *sorted(M.glob('thd74*.c')), M / 'c6x_dsp.c', M / 'c674x.c']
 OBJ.mkdir(parents=True, exist_ok=True)
@@ -24,7 +26,7 @@ for s in srcs:
         subprocess.run(CC + CFLAGS + ['-c', str(s), '-o', str(o)], check=True)
     objs.append(str(o))
 wasm = OUT / 'thd7x-engine.wasm'
-subprocess.run(CC + ['-O2', '-mexec-model=reactor', *objs, '-o', str(wasm), '-lm'], check=True)
+subprocess.run(CC + ['-O2', '-mexec-model=reactor', *XFLAGS, *objs, '-o', str(wasm), '-lm'], check=True)
 b64 = base64.b64encode(wasm.read_bytes()).decode()
 # wrapped in a named function so that the worker can start a second copy of itself (the DSP worker) from a blob it
 # makes: under file:// a worker may not start one from the page's blob URL (origin null)
