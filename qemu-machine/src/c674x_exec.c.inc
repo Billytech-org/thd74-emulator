@@ -2452,8 +2452,8 @@ static inline uint32_t epc_hash(uint32_t pc)
  * writes become visible at the start of the next cycle, so a direct write
  * at issue is the same unless another instruction of the packet reads that
  * register (or writes it: not allowed by the ISA, left alone all the same).
- * Only packets whose every instruction's register reads are known here:
- * table fast forms, MVK/MVKH, NOP, loads and stores. Nothing else runs
+ * The other instructions of the packet count with every register field
+ * they have (exec_insn()'s forms: more than they read). Nothing else runs
  * between the issue and the next cycle's commit in run_plain() (a deferred
  * DP stage or a pending interrupt makes it return first).
  */
@@ -2482,23 +2482,23 @@ static int epc_reads(const C6xInsn *in, uint8_t *rd)
         }
         break;
     default:
-        /* branches and a few others run by exec_insn(): every register
-         * field counts as read (more than they read, never less) */
-        switch (in->mn) {
-        case MN_CALLP:
+        /* everything exec_insn() runs: every register field counts as read,
+         * with the other half of a pair (more than they read, never less);
+         * CALLP also writes the return address to B3 (A3 on side 1) */
+        if (in->mn == MN_CALLP) {
             rd[n++] = 3;
             rd[n++] = 32 + 3;
-            /* fall through */
-        case MN_B: case MN_BNOP: case MN_BDEC: case MN_ADDKPC:
-        case MN_SPMASK: case MN_SPMASKR:
-            rd[n++] = (in->s2side << 5) | (in->src2 & 31);
-            rd[n++] = (in->side << 5) | (in->src2 & 31);
-            rd[n++] = (in->dside << 5) | (in->dst & 31);
-            rd[n++] = (in->side << 5) | (in->dst & 31);
-            break;
-        default:
-            return -1;
         }
+        rd[n++] = (in->s1side << 5) | (in->src1 & 31);
+        rd[n++] = (in->s1side << 5) | ((in->src1 & 31) ^ 1);
+        rd[n++] = (in->s2side << 5) | (in->src2 & 31);
+        rd[n++] = (in->s2side << 5) | ((in->src2 & 31) ^ 1);
+        rd[n++] = (in->side << 5) | (in->src2 & 31);
+        rd[n++] = (in->dside << 5) | (in->dst & 31);
+        rd[n++] = (in->dside << 5) | ((in->dst & 31) ^ 1);
+        rd[n++] = (in->side << 5) | (in->dst & 31);
+        rd[n++] = (in->tside << 5) | (in->dst & 31);
+        rd[n++] = (in->tside << 5) | ((in->dst & 31) ^ 1);
         break;
     }
     return n;
@@ -2520,7 +2520,7 @@ static int epc_writes(const C6xInsn *in)
 
 static void epc_direct(C6xInsn *in, int k)
 {
-    uint8_t rd[C6X_EPC_MAX][8];   /* at most 7 per instruction */
+    uint8_t rd[C6X_EPC_MAX][16];  /* at most 13 per instruction */
     int nr[C6X_EPC_MAX];
 
     for (int j = 0; j < k; j++) {
