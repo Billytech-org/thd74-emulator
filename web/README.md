@@ -438,3 +438,39 @@ Tried and dropped: the same marks per SPLOOP kernel stage in `run_kernel()` (cop
 It made things worse: 78.53 / 67.51 G, because the lists are rebuilt for every loop invocation and the loops run only
 a few iterations, so the O(n²) check costs more than it saves.
 Not a user-visible gain on its own; the pages are not offered for publishing.
+
+### Iteration 14: SPLOOP loading replay; one RAM lookup per double-word access
+
+The first iteration of a software-pipelined loop (loading) ran through `step()` every time: the body comes from
+memory while the earlier stages issue from the loop buffer. A loop loads the same way at every invocation, so `step()`
+now records each loading cycle once (`lrec_cycle()`): copies of the memory packet's instructions, the issue order of
+the whole cycle (memory packet and buffer entries, loads before stores as `step()`'s two passes), the buffer entries the
+cycle adds, the buffer counts after it, and the SPKERNEL(R) at the end. `run_loading()` replays it while every condition
+`step()` tests holds: no branch in flight, not idle, no zero-trip or reload, nothing draining, the same `nop_left`
+state and the same pc. The iteration limit (`k - lc < started * ii`, short trip counts end iterations inside loading)
+is still tested per buffer entry at replay, so loops with a small ILC replay too. When the buffer already holds that
+loop's entries from its last invocation, the copies are skipped. Records are keyed by the body's first pc (1024
+slots) and by ii/kind/condition, and are valid while the decode generation is unchanged. `-DNO_RUN_LOADING` turns
+it off; `-DLRSTAT` prints counters.
+Per 10 s live: 11.7 M loading cycles replayed, 0.36 M left to `step()` (was 12 M); `step()` falls from 15.6 % to
+7.7 % of the profile, but `run_loading()` takes 7.1 %: the instructions themselves cost what they did.
+The second change: LDDW/LDNDW/STDW/STNDW look up RAM once for both words when they lie in one range (else the two
+word accesses as before).
+Measured (TH-D75 live benchmark, 10 s, perf host instructions; host load 10-20):
+| | squelch open | squelch closed | speaker |
+|---|---|---|---|
+| 74a4723 (iteration 13) | 77.81 G | 67.22 G | |
+| loading replay, first version (64 slots, records reallocated) | 78.78 G | 68.11 G | identical |
+| 1024 slots, loops with short trip counts, packed records (521848e) | 76.99 G | 66.69 G | identical |
+| + one lookup per double word (5bfdeab) | 76.72 G | 66.54 G | identical |
+About 1.4 % fewer host instructions. C674x suite 12/12 PASS. TH-D74 8 s native run: speaker and LCD identical to
+iteration 13. Node wasm (`node_dsp2.mjs ... 12 2 tone.raw@8`): speaker md5 eea15a46... (identical); DSP side
+25.1 / 16.1 s against 18.1 / 16.3 s for iteration 13, which is the host's noise.
+Tried and dropped (each measured, then reverted):
+- MPYSP/ADDSP with two registers and direct ADD/OR as their own dispatch kinds in `exec_one()`: 77.52 / 67.19 G, worse
+  (the larger switch, inlined in five places, costs more than the second dispatch it saves).
+- Branch-free conditions (`r[64]` = 0 as the slot of unconditional instructions): 77.25 G, cycles the same within noise.
+- An inline fast `sp_end_cycle()` for kernel and loading cycles: 78.21 / 67.87 G, worse (code layout of `run_kernel`).
+Where the rest of `step()` goes now (10 s live): 4.4 M cycles after the kernel while memory fetch is back on (epilog
+with the post-loop code), 2.5 M reloaded (nested-loop) cycles, 1.1 M plain packets `run_plain()` declines, 0.36 M loading.
+Not a user-visible gain on its own; the pages are not offered for publishing.
