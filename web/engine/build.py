@@ -9,7 +9,7 @@ M = WEB.parent / 'qemu-machine' / 'src'
 OUT = HERE / 'dist'
 OBJ = OUT / 'obj'
 CC = [sys.executable, '-m', 'ziglang', 'cc', '-target', 'wasm32-wasi']
-OPT = os.environ.get('THD7X_WASM_OPT', '-O2')                     # experiments: zig cc keeps the first -O
+OPT = os.environ.get('THD7X_WASM_OPT', '-O2')                     # experiments (-O3 gives the same wasm as -O2)
 CFLAGS = [OPT, '-std=gnu11', '-DTHD7X_LITE', '-D_WASI_EMULATED_SIGNAL', '-DNO_FN', f'-I{WEB}/shim/include', f'-I{M}']
 XFLAGS = os.environ.get("THD7X_WASM_CFLAGS", "").split()       # experiments (remove dist/obj first); also linked with
 CFLAGS += XFLAGS
