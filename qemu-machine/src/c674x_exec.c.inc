@@ -69,20 +69,52 @@ static void init_delays(void)
 
 /* ------------------------------------------------------- register writes */
 
-static void pend(C674x *c, int reg, uint32_t val, int delay)
+static void commit_slow(C674x *c, uint64_t upto);
+
+static __attribute__((noinline)) void pend_slow(C674x *c, int reg, uint32_t val, uint64_t due)
 {
-    if (c->npend >= C6X_MAXPEND) {
+    unsigned s, n;
+
+    if (!c->npend && c->cycle > c->pend_done) {
+        c->pend_done = c->cycle;                /* nothing pending: all done */
+    }
+    if (due <= c->pend_done) {
+        due = c->pend_done + 1;                 /* run_deferred() times from the past: next commit */
+    }
+    if (due - c->pend_done > C6X_PW) {
+        commit_slow(c, due - C6X_PW);           /* not reached: delays are at most 9 */
+    }
+    s = due & (C6X_PW - 1);
+    n = c->pwn[s];
+    if (n >= C6X_PWCAP) {
         c->halted = true;
         snprintf(c->halt_reason, sizeof(c->halt_reason), "pending write queue full");
         return;
     }
-    c->pend[c->npend].due = c->cycle + delay + 1;
-    c->pend[c->npend].reg = reg;
-    c->pend[c->npend].val = val;
+    c->pw[s][n].val = val;
+    c->pw[s][n].reg = reg;
+    c->pw[s][n].seq = c->pend_seq++;
+    c->pwn[s] = n + 1;
     c->npend++;
 }
 
-static void wr32(C674x *c, int side, int r, uint32_t v, int d)
+static inline __attribute__((always_inline)) void pend(C674x *c, int reg, uint32_t val, int delay)
+{
+    uint64_t due = c->cycle + delay + 1;
+    unsigned s = due & (C6X_PW - 1), n = c->pwn[s];
+
+    if (__builtin_expect(due - c->pend_done - 1 >= C6X_PW || n >= C6X_PWCAP, 0)) {
+        pend_slow(c, reg, val, due);
+        return;
+    }
+    c->pw[s][n].val = val;
+    c->pw[s][n].reg = reg;
+    c->pw[s][n].seq = c->pend_seq++;
+    c->pwn[s] = n + 1;
+    c->npend++;
+}
+
+static inline __attribute__((always_inline)) void wr32(C674x *c, int side, int r, uint32_t v, int d)
 {
     pend(c, (side << 5) | (r & 31), v, d);
 }
@@ -155,22 +187,94 @@ static void cr_write(C674x *c, int n, uint32_t v)
     }
 }
 
-static inline __attribute__((always_inline)) void commit(C674x *c, uint64_t upto)
+static inline __attribute__((always_inline)) void commit_slot(C674x *c, unsigned s)
 {
-    int j = 0;
-    for (int i = 0; i < c->npend; i++) {
-        C6xPend *p = &c->pend[i];
-        if (p->due <= upto) {
-            if (p->reg < 64) {
-                c->r[p->reg] = p->val;
-            } else {
-                cr_write(c, p->reg - 64, p->val);
-            }
+    const C6xPend *p = c->pw[s];
+    unsigned n = c->pwn[s];
+
+    for (unsigned i = 0; i < n; i++) {
+        if (p[i].reg < 64) {
+            c->r[p[i].reg] = p[i].val;
         } else {
-            c->pend[j++] = *p;
+            cr_write(c, p[i].reg - 64, p[i].val);
         }
     }
-    c->npend = j;
+    c->pwn[s] = 0;
+    c->npend -= n;
+}
+
+static int pend_seq_cmp(const void *a, const void *b)
+{
+    uint32_t x = ((const C6xPend *)a)->seq, y = ((const C6xPend *)b)->seq;
+    return x < y ? -1 : x > y;
+}
+
+/* writes of several cycles: in issue order, as one list would have them */
+static __attribute__((noinline)) void commit_merge(C674x *c, uint64_t span)
+{
+    C6xPend all[C6X_PW * C6X_PWCAP];
+    unsigned m = 0;
+
+    for (uint64_t d = c->pend_done + 1; d <= c->pend_done + span; d++) {
+        unsigned s = d & (C6X_PW - 1);
+        memcpy(&all[m], c->pw[s], c->pwn[s] * sizeof(C6xPend));
+        m += c->pwn[s];
+        c->npend -= c->pwn[s];
+        c->pwn[s] = 0;
+    }
+    qsort(all, m, sizeof(all[0]), pend_seq_cmp);
+    for (unsigned i = 0; i < m; i++) {
+        if (all[i].reg < 64) {
+            c->r[all[i].reg] = all[i].val;
+        } else {
+            cr_write(c, all[i].reg - 64, all[i].val);
+        }
+    }
+}
+
+static void commit_slow(C674x *c, uint64_t upto)
+{
+    unsigned ns = 0, last = 0;
+    uint64_t span = upto - c->pend_done;
+
+    if (span > C6X_PW) {
+        span = C6X_PW;
+    }
+    for (uint64_t d = c->pend_done + 1; ns < 2 && d <= c->pend_done + span; d++) {
+        unsigned s = d & (C6X_PW - 1);
+        if (c->pwn[s]) {
+            ns++;
+            last = s;
+        }
+    }
+    if (ns == 1) {
+        commit_slot(c, last);
+    } else if (ns) {
+        commit_merge(c, span);
+    }
+    if (upto - c->pend_done > C6X_PW) {
+        /* everything (take_interrupt(): UINT64_MAX): the wheel is empty, so
+         * it may count from the current cycle */
+        upto = upto > c->cycle ? c->cycle : upto;
+        if (upto < c->pend_done) {
+            upto = c->pend_done;
+        }
+    }
+    c->pend_done = upto;
+}
+
+/* make every write due up to cycle `upto` visible */
+static inline __attribute__((always_inline)) void commit(C674x *c, uint64_t upto)
+{
+    if (upto <= c->pend_done) {
+        return;
+    }
+    if (upto == c->pend_done + 1) {
+        commit_slot(c, upto & (C6X_PW - 1));
+        c->pend_done = upto;
+        return;
+    }
+    commit_slow(c, upto);
 }
 
 /* ------------------------------------------------------------ arithmetic */
@@ -1611,6 +1715,7 @@ static void c674x_flush_epc(C674x *c)
     }
     c->epa_used = 0;
     c->epa_resets++;
+    c->epa_gen++;
 }
 
 void c674x_flush_decode(C674x *c)
@@ -2212,6 +2317,8 @@ void c674x_reset(C674x *c, uint32_t pc)
     c->cr[CR_IER] = 1;
     c->pc = pc;
     c->npend = 0;
+    memset(c->pwn, 0, sizeof(c->pwn));
+    c->pend_done = c->cycle;
     c->nbr = 0;
     c->nop_left = 0;
     c->idle = false;
@@ -2256,9 +2363,15 @@ static void skip_nops(C674x *c, uint64_t end)
     n = t1 - c->cycle;
     for (;;) {
         uint64_t nx = t1;
-        for (int i = 0; i < c->npend; i++) {
-            if (c->pend[i].due >= c->cycle && c->pend[i].due < nx) {
-                nx = c->pend[i].due;
+        if (c->npend) {
+            /* the first cycle from now with writes due (none due before
+             * pend_done + 1) */
+            uint64_t d = c->pend_done + 1 > c->cycle ? c->pend_done + 1 : c->cycle;
+            for (; d < nx && d <= c->pend_done + C6X_PW; d++) {
+                if (c->pwn[d & (C6X_PW - 1)]) {
+                    nx = d;
+                    break;
+                }
             }
         }
         for (int i = 0; i < c->ndfr; i++) {
@@ -2304,6 +2417,8 @@ static inline uint32_t epc_hash(uint32_t pc)
 static void run_plain(C674x *c, uint64_t end)
 {
     const C6xInsn **ep = c->ep;
+    C6xEPC *prev = NULL;        /* the packet issued last, for chaining */
+    uint32_t prev_gen = 0;
 
     while (c->cycle < end) {
         if (c->npend) {
@@ -2342,9 +2457,23 @@ static void run_plain(C674x *c, uint64_t end)
         }
 
         uint32_t pc = c->pc;
-        C6xEPSlot *es = &c->eptab[epc_hash(pc)];
-        if (es->pc == pc) {
-            const C6xEPC *e = (const C6xEPC *)(c->eparena + es->off);
+        C6xEPC *e = NULL;
+        if (prev && prev->succ_pc == pc && prev->succ_gen == c->epa_gen && prev_gen == c->epa_gen) {
+            e = (C6xEPC *)(c->eparena + prev->succ_off);
+        } else {
+            C6xEPSlot *es = &c->eptab[epc_hash(pc)];
+            if (es->pc == pc) {
+                e = (C6xEPC *)(c->eparena + es->off);
+                if (prev && prev_gen == c->epa_gen) {
+                    prev->succ_pc = pc;
+                    prev->succ_off = es->off;
+                    prev->succ_gen = c->epa_gen;
+                }
+            }
+        }
+        if (e) {
+            prev = e;
+            prev_gen = c->epa_gen;
             int nops = 0;
             PC_COUNT(c, pc);
             c->packets++;
@@ -2420,7 +2549,10 @@ static void run_plain(C674x *c, uint64_t end)
             }
             e->pc = pc;
             e->next = next;
+            e->succ_pc = 1;
+            e->succ_gen = c->epa_gen;
             e->k = k;
+            C6xEPSlot *es = &c->eptab[epc_hash(pc)];
             es->pc = pc;
             es->off = c->epa_used;
             c->epa_used += sz;

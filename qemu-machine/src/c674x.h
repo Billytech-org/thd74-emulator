@@ -109,6 +109,9 @@ typedef struct C6xInsn {
 typedef struct C6xEPC {
     uint32_t pc;
     uint32_t next;
+    /* the packet that ran after this one last time (block chaining):
+     * valid while succ_gen is the arena's generation */
+    uint32_t succ_pc, succ_off, succ_gen;
     uint8_t k;
     C6xInsn in[];           /* k of them */
 } C6xEPC;
@@ -134,13 +137,21 @@ typedef struct C6xMem {
     void (*write)(void *opaque, uint32_t addr, uint32_t val, int size);
 } C6xMem;
 
-#define C6X_MAXPEND 256
 #define C6X_EP_MAX 16
 
+/*
+ * Pending register writes, a timing wheel by the cycle they become visible
+ * (slot due % C6X_PW): commit() drains the slots of the cycles that passed
+ * instead of scanning and compacting one list every cycle. Every pending
+ * write is due within C6X_PW cycles of pend_done (the longest delay is 9).
+ * seq keeps the issue order where one commit covers several cycles.
+ */
+#define C6X_PW 32
+#define C6X_PWCAP 64
 typedef struct C6xPend {
-    uint64_t due;           /* commit at the end of this cycle */
-    uint16_t reg;           /* 0-63 register, 64+n control register n */
     uint32_t val;
+    uint16_t reg;           /* 0-63 register, 64+n control register n */
+    uint32_t seq;
 } C6xPend;
 
 typedef struct C6xLoopInsn {
@@ -156,8 +167,11 @@ typedef struct C674x {
     uint32_t cr[CR_COUNT];
     uint32_t pc;            /* address of the next execute packet */
     uint64_t cycle;
-    C6xPend pend[C6X_MAXPEND];
-    int npend;
+    C6xPend pw[C6X_PW][C6X_PWCAP];
+    uint16_t pwn[C6X_PW];   /* writes in each slot */
+    uint64_t pend_done;     /* every write due up to this cycle is committed */
+    uint32_t pend_seq;
+    int npend;              /* writes pending in all slots */
     struct { uint64_t due; uint32_t to; } br[8];   /* taken branches in flight */
     int nbr;
     int nop_left;           /* multi-cycle NOP cycles still to run */
@@ -227,6 +241,7 @@ typedef struct C674x {
     C6xEPSlot *eptab;
     uint8_t *eparena;
     uint32_t epa_used, epa_resets;
+    uint32_t epa_gen;       /* counts every start-over of the arena (chaining) */
     /* RAM pages of 64 KB wholly inside one mem.ram range: host - base, 0 if not */
     uintptr_t *pg;
 
