@@ -2,14 +2,15 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Build the TH-D7x web engine: web/engine/dist/thd7x-worker.js (one file: worker + inlined wasm) and
 dist/thd7x-test.html (a plain offline test page with the worker inline). Needs zig 0.13.0 (pip ziglang==0.13.0)."""
-import base64, hashlib, pathlib, subprocess, sys
+import base64, hashlib, os, pathlib, subprocess, sys
 HERE = pathlib.Path(__file__).resolve().parent
 WEB = HERE.parent
 M = WEB.parent / 'qemu-machine' / 'src'
 OUT = HERE / 'dist'
 OBJ = OUT / 'obj'
 CC = [sys.executable, '-m', 'ziglang', 'cc', '-target', 'wasm32-wasi']
-CFLAGS = ['-O2', '-std=gnu11', '-DTHD7X_LITE', '-D_WASI_EMULATED_SIGNAL', f'-I{WEB}/shim/include', f'-I{M}']
+CFLAGS = ['-O2', '-std=gnu11', '-DTHD7X_LITE', '-D_WASI_EMULATED_SIGNAL', '-DNO_FN', f'-I{WEB}/shim/include', f'-I{M}']
+CFLAGS += os.environ.get("THD7X_WASM_CFLAGS", "").split()     # experiments (remove dist/obj/c674x.o first)
 srcs = [WEB / 'lite' / 'engine.c', WEB / 'core' / 'arm926.c', *sorted((WEB / 'shim').glob('*.c')),
         *sorted(M.glob('omapl138_*.c')), *sorted(M.glob('thd74*.c')), M / 'c6x_dsp.c', M / 'c674x.c']
 OBJ.mkdir(parents=True, exist_ok=True)

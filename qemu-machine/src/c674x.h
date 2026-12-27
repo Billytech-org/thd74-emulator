@@ -97,7 +97,10 @@ typedef struct C6xInsn {
     int32_t fca, fcb;
     /* the instruction's handler (exec_one), chosen from xk, mnemonic,
      * operand kinds and condition at decode and by epc_direct() */
+#ifndef NO_FN
     int (*fn)(struct C674x *, const struct C6xInsn *, uint32_t next_pc);
+    uint16_t fop;           /* the same as an index (FN_SWITCH builds) */
+#endif
 } C6xInsn;
 
 /*

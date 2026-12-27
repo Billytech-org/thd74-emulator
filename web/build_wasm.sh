@@ -7,7 +7,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=${1:-$HERE/build}
 M=$HERE/../qemu-machine/src
 CC="python3 -m ziglang cc -target wasm32-wasi"
-CFLAGS="-O2 -std=gnu11 -DTHD7X_LITE -D_WASI_EMULATED_SIGNAL -I$HERE/shim/include -I$M"
+CFLAGS="-O2 -std=gnu11 -DTHD7X_LITE -D_WASI_EMULATED_SIGNAL -DNO_FN -I$HERE/shim/include -I$M"
 mkdir -p "$OUT/obj"
 for f in "$HERE"/lite/main.c "$HERE"/core/arm926.c "$HERE"/shim/*.c "$M"/omapl138_*.c "$M"/thd74*.c "$M"/c6x_dsp.c "$M"/c674x.c; do
     $CC $CFLAGS -c "$f" -o "$OUT/obj/$(basename "$f" .c).o"

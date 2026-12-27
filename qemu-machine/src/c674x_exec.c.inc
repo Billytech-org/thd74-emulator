@@ -692,7 +692,10 @@ static inline __attribute__((always_inline)) void exec_mem_k(C674x *c, const C6x
     }
 }
 
-static __attribute__((noinline)) void exec_mem(C674x *c, const C6xInsn *in, bool direct)
+#ifndef NO_FN
+__attribute__((noinline))
+#endif
+static void exec_mem(C674x *c, const C6xInsn *in, bool direct)
 {
     exec_mem_k(c, in, direct, in->mn, in->ld);
 }
@@ -1195,6 +1198,7 @@ static inline __attribute__((always_inline)) int exec_xk(C674x *c, const C6xInsn
 }
 
 
+#ifndef NO_FN
 /*
  * Threaded dispatch: each instruction carries its handler (C6xInsn.fn),
  * picked by set_fn() from the dispatch kind, the mnemonic, the operand kinds
@@ -1212,71 +1216,78 @@ static inline __attribute__((always_inline)) uint32_t fn_setclr(uint32_t a, uint
 #define FN_CC(c, in) ((c)->r[(in)->ccr] == 0) == ((in)->z != 0)
 #define FN_A(c, in) ((in)->fa < 64 ? (c)->r[(in)->fa] : (uint32_t)(in)->fca)
 #define FN_B(c, in) ((in)->fb < 64 ? (c)->r[(in)->fb] : (uint32_t)(in)->fcb)
+#ifdef FN_SWITCH
+#define FN_INL inline __attribute__((always_inline))
+#else
+#define FN_INL
+#endif
 #define FN_OP(NAME, EXPR, D) \
-static int fn_##NAME##_gu(C674x *c, const C6xInsn *in, uint32_t np) \
+static FN_INL int fn_##NAME##_gu(C674x *c, const C6xInsn *in, uint32_t np) \
 { uint32_t a = FN_A(c, in), b = FN_B(c, in); (void)b; pend(c, in->fd, (EXPR), D); return 0; } \
-static int fn_##NAME##_gc(C674x *c, const C6xInsn *in, uint32_t np) \
+static FN_INL int fn_##NAME##_gc(C674x *c, const C6xInsn *in, uint32_t np) \
 { if (FN_CC(c, in)) { uint32_t a = FN_A(c, in), b = FN_B(c, in); (void)b; pend(c, in->fd, (EXPR), D); } return 0; } \
-static int fn_##NAME##_ru(C674x *c, const C6xInsn *in, uint32_t np) \
+static FN_INL int fn_##NAME##_ru(C674x *c, const C6xInsn *in, uint32_t np) \
 { uint32_t a = c->r[in->fa], b = c->r[in->fb]; (void)b; pend(c, in->fd, (EXPR), D); return 0; } \
-static int fn_##NAME##_rc(C674x *c, const C6xInsn *in, uint32_t np) \
+static FN_INL int fn_##NAME##_rc(C674x *c, const C6xInsn *in, uint32_t np) \
 { if (FN_CC(c, in)) { uint32_t a = c->r[in->fa], b = c->r[in->fb]; (void)b; pend(c, in->fd, (EXPR), D); } return 0; } \
-static int fn_##NAME##_gud(C674x *c, const C6xInsn *in, uint32_t np) \
+static FN_INL int fn_##NAME##_gud(C674x *c, const C6xInsn *in, uint32_t np) \
 { uint32_t a = FN_A(c, in), b = FN_B(c, in); (void)b; c->r[in->fd] = (EXPR); return 0; } \
-static int fn_##NAME##_gcd(C674x *c, const C6xInsn *in, uint32_t np) \
+static FN_INL int fn_##NAME##_gcd(C674x *c, const C6xInsn *in, uint32_t np) \
 { if (FN_CC(c, in)) { uint32_t a = FN_A(c, in), b = FN_B(c, in); (void)b; c->r[in->fd] = (EXPR); } return 0; } \
-static int fn_##NAME##_rud(C674x *c, const C6xInsn *in, uint32_t np) \
+static FN_INL int fn_##NAME##_rud(C674x *c, const C6xInsn *in, uint32_t np) \
 { uint32_t a = c->r[in->fa], b = c->r[in->fb]; (void)b; c->r[in->fd] = (EXPR); return 0; } \
-static int fn_##NAME##_rcd(C674x *c, const C6xInsn *in, uint32_t np) \
+static FN_INL int fn_##NAME##_rcd(C674x *c, const C6xInsn *in, uint32_t np) \
 { if (FN_CC(c, in)) { uint32_t a = c->r[in->fa], b = c->r[in->fb]; (void)b; c->r[in->fd] = (EXPR); } return 0; }
 
-FN_OP(ADD, a + b, 0)
-FN_OP(ADDU, a + b, 0)
-FN_OP(SUB, a - b, 0)
-FN_OP(SUBU, a - b, 0)
-FN_OP(AND, a & b, 0)
-FN_OP(ANDN, a & ~b, 0)
-FN_OP(OR, a | b, 0)
-FN_OP(XOR, a ^ b, 0)
-FN_OP(ADDSP, uf32(f32(a) + f32(b)), 3)
-FN_OP(SUBSP, uf32(f32(a) - f32(b)), 3)
-FN_OP(MPYSP, uf32(f32(a) * f32(b)), 3)
-FN_OP(CMPEQ, a == b, 0)
-FN_OP(CMPGT, (int32_t)a > (int32_t)b, 0)
-FN_OP(CMPLT, (int32_t)a < (int32_t)b, 0)
-FN_OP(CMPGTU, a > b, 0)
-FN_OP(CMPLTU, a < b, 0)
-FN_OP(CMPEQSP, f32(a) == f32(b), 0)
-FN_OP(CMPGTSP, f32(a) > f32(b), 0)
-FN_OP(CMPLTSP, f32(a) < f32(b), 0)
-FN_OP(ABSSP, uf32(f32(a)) & 0x7fffffff, 0)
-FN_OP(INTSP, uf32((float)(int32_t)a), 3)
-FN_OP(INTSPU, uf32((float)a), 3)
-FN_OP(SPTRUNC, to_int(trunc(f32(a))), 3)
-FN_OP(SPINT, to_int(round_mode(c, f32(a), in->side)), 3)
-FN_OP(RCPSP, rcp_approx(f32(a)), 0)
-FN_OP(EXT, (uint32_t)((int32_t)(a << ((b >> 5) & 31)) >> (b & 31)), 0)
-FN_OP(EXTU, (a << ((b >> 5) & 31)) >> (b & 31), 0)
-FN_OP(SET, fn_setclr(a, b, 1), 0)
-FN_OP(CLR, fn_setclr(a, b, 0), 0)
-FN_OP(SHL, (b & 0x3f) > 31 ? 0 : a << (b & 0x3f), 0)
-FN_OP(SHR, (uint32_t)((int32_t)a >> ((b & 0x3f) > 31 ? 31 : (b & 0x3f))), 0)
-FN_OP(SHRU, (b & 0x3f) > 31 ? 0 : a >> (b & 0x3f), 0)
-FN_OP(ROTL, (b & 31) ? (a << (b & 31)) | (a >> (32 - (b & 31))) : a, 1)
-FN_OP(ADD2, PK16(HI16(a) + HI16(b), LO16(a) + LO16(b)), 0)
-FN_OP(SUB2, PK16(HI16(a) - HI16(b), LO16(a) - LO16(b)), 0)
-FN_OP(PACK2, PK16(a, b), 0)
-FN_OP(PACKH2, PK16(a >> 16, b >> 16), 0)
-FN_OP(PACKHL2, PK16(a >> 16, b), 0)
-FN_OP(PACKLH2, PK16(a, b >> 16), 0)
-FN_OP(MVD, a, 3)
-FN_OP(MPY, (uint32_t)(LO16(a) * LO16(b)), 1)
-FN_OP(MPYU, ULO16(a) * ULO16(b), 1)
-FN_OP(MPYH, (uint32_t)(HI16(a) * HI16(b)), 1)
-FN_OP(MPYHL, (uint32_t)(HI16(a) * LO16(b)), 1)
-FN_OP(MPYLH, (uint32_t)(LO16(a) * HI16(b)), 1)
-FN_OP(DOTP2, (uint32_t)(HI16(a) * HI16(b) + LO16(a) * LO16(b)), 3)
-FN_OP(MPYI, a * b, 8)
+#define FN_OPS(X) \
+    X(ADD, a + b, 0) \
+    X(ADDU, a + b, 0) \
+    X(SUB, a - b, 0) \
+    X(SUBU, a - b, 0) \
+    X(AND, a & b, 0) \
+    X(ANDN, a & ~b, 0) \
+    X(OR, a | b, 0) \
+    X(XOR, a ^ b, 0) \
+    X(ADDSP, uf32(f32(a) + f32(b)), 3) \
+    X(SUBSP, uf32(f32(a) - f32(b)), 3) \
+    X(MPYSP, uf32(f32(a) * f32(b)), 3) \
+    X(CMPEQ, a == b, 0) \
+    X(CMPGT, (int32_t)a > (int32_t)b, 0) \
+    X(CMPLT, (int32_t)a < (int32_t)b, 0) \
+    X(CMPGTU, a > b, 0) \
+    X(CMPLTU, a < b, 0) \
+    X(CMPEQSP, f32(a) == f32(b), 0) \
+    X(CMPGTSP, f32(a) > f32(b), 0) \
+    X(CMPLTSP, f32(a) < f32(b), 0) \
+    X(ABSSP, uf32(f32(a)) & 0x7fffffff, 0) \
+    X(INTSP, uf32((float)(int32_t)a), 3) \
+    X(INTSPU, uf32((float)a), 3) \
+    X(SPTRUNC, to_int(trunc(f32(a))), 3) \
+    X(SPINT, to_int(round_mode(c, f32(a), in->side)), 3) \
+    X(RCPSP, rcp_approx(f32(a)), 0) \
+    X(EXT, (uint32_t)((int32_t)(a << ((b >> 5) & 31)) >> (b & 31)), 0) \
+    X(EXTU, (a << ((b >> 5) & 31)) >> (b & 31), 0) \
+    X(SET, fn_setclr(a, b, 1), 0) \
+    X(CLR, fn_setclr(a, b, 0), 0) \
+    X(SHL, (b & 0x3f) > 31 ? 0 : a << (b & 0x3f), 0) \
+    X(SHR, (uint32_t)((int32_t)a >> ((b & 0x3f) > 31 ? 31 : (b & 0x3f))), 0) \
+    X(SHRU, (b & 0x3f) > 31 ? 0 : a >> (b & 0x3f), 0) \
+    X(ROTL, (b & 31) ? (a << (b & 31)) | (a >> (32 - (b & 31))) : a, 1) \
+    X(ADD2, PK16(HI16(a) + HI16(b), LO16(a) + LO16(b)), 0) \
+    X(SUB2, PK16(HI16(a) - HI16(b), LO16(a) - LO16(b)), 0) \
+    X(PACK2, PK16(a, b), 0) \
+    X(PACKH2, PK16(a >> 16, b >> 16), 0) \
+    X(PACKHL2, PK16(a >> 16, b), 0) \
+    X(PACKLH2, PK16(a, b >> 16), 0) \
+    X(MVD, a, 3) \
+    X(MPY, (uint32_t)(LO16(a) * LO16(b)), 1) \
+    X(MPYU, ULO16(a) * ULO16(b), 1) \
+    X(MPYH, (uint32_t)(HI16(a) * HI16(b)), 1) \
+    X(MPYHL, (uint32_t)(HI16(a) * LO16(b)), 1) \
+    X(MPYLH, (uint32_t)(LO16(a) * HI16(b)), 1) \
+    X(DOTP2, (uint32_t)(HI16(a) * HI16(b) + LO16(a) * LO16(b)), 3) \
+    X(MPYI, a * b, 8)
+FN_OPS(FN_OP)
 
 typedef int (*C6xFn)(C674x *, const C6xInsn *, uint32_t);
 static const struct { int mn, d; C6xFn f[8]; } fn_ops[] = {
@@ -1331,28 +1342,30 @@ static const struct { int mn, d; C6xFn f[8]; } fn_ops[] = {
 static C6xFn fn_by_mn[MN_COUNT][8];
 
 #define FN_MEM(NAME, LD) \
-static int fn_m_##NAME##_u(C674x *c, const C6xInsn *in, uint32_t np) \
+static FN_INL int fn_m_##NAME##_u(C674x *c, const C6xInsn *in, uint32_t np) \
 { exec_mem_k(c, in, false, MN_##NAME, LD); return in->prot ? 4 : 0; } \
-static int fn_m_##NAME##_c(C674x *c, const C6xInsn *in, uint32_t np) \
+static FN_INL int fn_m_##NAME##_c(C674x *c, const C6xInsn *in, uint32_t np) \
 { if (FN_CC(c, in)) exec_mem_k(c, in, false, MN_##NAME, LD); return in->prot ? 4 : 0; } \
-static int fn_m_##NAME##_ud(C674x *c, const C6xInsn *in, uint32_t np) \
+static FN_INL int fn_m_##NAME##_ud(C674x *c, const C6xInsn *in, uint32_t np) \
 { exec_mem_k(c, in, true, MN_##NAME, LD); return in->prot ? 4 : 0; } \
-static int fn_m_##NAME##_cd(C674x *c, const C6xInsn *in, uint32_t np) \
+static FN_INL int fn_m_##NAME##_cd(C674x *c, const C6xInsn *in, uint32_t np) \
 { if (FN_CC(c, in)) exec_mem_k(c, in, true, MN_##NAME, LD); return in->prot ? 4 : 0; }
-FN_MEM(LDB, 1)
-FN_MEM(LDBU, 1)
-FN_MEM(LDH, 1)
-FN_MEM(LDHU, 1)
-FN_MEM(LDW, 1)
-FN_MEM(LDNW, 1)
-FN_MEM(LDDW, 1)
-FN_MEM(LDNDW, 1)
-FN_MEM(STB, 0)
-FN_MEM(STH, 0)
-FN_MEM(STW, 0)
-FN_MEM(STNW, 0)
-FN_MEM(STDW, 0)
-FN_MEM(STNDW, 0)
+#define FN_MEMS(X) \
+    X(LDB, 1) \
+    X(LDBU, 1) \
+    X(LDH, 1) \
+    X(LDHU, 1) \
+    X(LDW, 1) \
+    X(LDNW, 1) \
+    X(LDDW, 1) \
+    X(LDNDW, 1) \
+    X(STB, 0) \
+    X(STH, 0) \
+    X(STW, 0) \
+    X(STNW, 0) \
+    X(STDW, 0) \
+    X(STNDW, 0)
+FN_MEMS(FN_MEM)
 static const struct { int mn; C6xFn f[4]; } fn_mems[] = {
     { MN_LDB, { fn_m_LDB_u, fn_m_LDB_c, fn_m_LDB_ud, fn_m_LDB_cd } },
     { MN_LDBU, { fn_m_LDBU_u, fn_m_LDBU_c, fn_m_LDBU_ud, fn_m_LDBU_cd } },
@@ -1371,54 +1384,54 @@ static const struct { int mn; C6xFn f[4]; } fn_mems[] = {
 };
 static C6xFn fn_mem_by_mn[MN_COUNT][4];
 
-static int fn_xk(C674x *c, const C6xInsn *in, uint32_t np)
+static FN_INL int fn_xk(C674x *c, const C6xInsn *in, uint32_t np)
 {
     return exec_xk(c, in, np);
 }
-static int fn_nop(C674x *c, const C6xInsn *in, uint32_t np)
+static FN_INL int fn_nop(C674x *c, const C6xInsn *in, uint32_t np)
 {
     return in->n - 1;
 }
-static int fn_mem_u(C674x *c, const C6xInsn *in, uint32_t np)
+static FN_INL int fn_mem_u(C674x *c, const C6xInsn *in, uint32_t np)
 {
     exec_mem(c, in, false);
     return in->prot ? 4 : 0;
 }
-static int fn_mem_ud(C674x *c, const C6xInsn *in, uint32_t np)
+static FN_INL int fn_mem_ud(C674x *c, const C6xInsn *in, uint32_t np)
 {
     exec_mem(c, in, true);
     return in->prot ? 4 : 0;
 }
-static int fn_mem_c(C674x *c, const C6xInsn *in, uint32_t np)
+static FN_INL int fn_mem_c(C674x *c, const C6xInsn *in, uint32_t np)
 {
     if (FN_CC(c, in)) {
         exec_mem(c, in, false);
     }
     return in->prot ? 4 : 0;
 }
-static int fn_mem_cd(C674x *c, const C6xInsn *in, uint32_t np)
+static FN_INL int fn_mem_cd(C674x *c, const C6xInsn *in, uint32_t np)
 {
     if (FN_CC(c, in)) {
         exec_mem(c, in, true);
     }
     return in->prot ? 4 : 0;
 }
-static int fn_mvk_ud(C674x *c, const C6xInsn *in, uint32_t np)
+static FN_INL int fn_mvk_ud(C674x *c, const C6xInsn *in, uint32_t np)
 {
     REG(in->dside, in->dst) = (uint32_t)in->cst;
     return 0;
 }
-static int fn_mvkh_ud(C674x *c, const C6xInsn *in, uint32_t np)
+static FN_INL int fn_mvkh_ud(C674x *c, const C6xInsn *in, uint32_t np)
 {
     REG(in->dside, in->dst) = (REG(in->dside, in->dst) & 0xffff) | ((uint32_t)in->cst & 0xffff0000);
     return 0;
 }
-static int fn_mvk_u(C674x *c, const C6xInsn *in, uint32_t np)
+static FN_INL int fn_mvk_u(C674x *c, const C6xInsn *in, uint32_t np)
 {
     wr32(c, in->dside, in->dst, (uint32_t)in->cst, 0);
     return 0;
 }
-static int fn_mvkh_u(C674x *c, const C6xInsn *in, uint32_t np)
+static FN_INL int fn_mvkh_u(C674x *c, const C6xInsn *in, uint32_t np)
 {
     wr32(c, in->dside, in->dst, (REG(in->dside, in->dst) & 0xffff) | ((uint32_t)in->cst & 0xffff0000), 0);
     return 0;
@@ -1427,33 +1440,33 @@ static int fn_mvkh_u(C674x *c, const C6xInsn *in, uint32_t np)
 
 /* hand-decoded forms (exec_insn()'s own switch), condition tested here */
 #define FN_GCOND if (!cond_ccr(c, in)) { return 0; }
-static int fn_g_bnop(C674x *c, const C6xInsn *in, uint32_t np)
+static FN_INL int fn_g_bnop(C674x *c, const C6xInsn *in, uint32_t np)
 {
     if (cond_ccr(c, in)) {
         branch(c, in->x == 0xff ? (in->addr & ~31u) + in->disp : REG(in->s2side, in->src2));
     }
     return in->n;
 }
-static int fn_g_bdisp(C674x *c, const C6xInsn *in, uint32_t np)
+static FN_INL int fn_g_bdisp(C674x *c, const C6xInsn *in, uint32_t np)
 {
     FN_GCOND
     branch(c, (in->addr & ~31u) + in->disp);
     return 0;
 }
-static int fn_g_breg(C674x *c, const C6xInsn *in, uint32_t np)
+static FN_INL int fn_g_breg(C674x *c, const C6xInsn *in, uint32_t np)
 {
     FN_GCOND
     branch(c, REG(in->s2side, in->src2));
     return 0;
 }
-static int fn_g_callp(C674x *c, const C6xInsn *in, uint32_t np)
+static FN_INL int fn_g_callp(C674x *c, const C6xInsn *in, uint32_t np)
 {
     FN_GCOND
     branch(c, (in->addr & ~31u) + in->disp);
     wr32(c, in->side, 3, np, 0);
     return 5;
 }
-static int fn_g_bdec(C674x *c, const C6xInsn *in, uint32_t np)
+static FN_INL int fn_g_bdec(C674x *c, const C6xInsn *in, uint32_t np)
 {
     FN_GCOND
     int32_t v = (int32_t)REG(in->side, in->dst);
@@ -1463,7 +1476,7 @@ static int fn_g_bdec(C674x *c, const C6xInsn *in, uint32_t np)
     }
     return 0;
 }
-static int fn_g_bpos(C674x *c, const C6xInsn *in, uint32_t np)
+static FN_INL int fn_g_bpos(C674x *c, const C6xInsn *in, uint32_t np)
 {
     FN_GCOND
     if ((int32_t)REG(in->side, in->dst) >= 0) {
@@ -1471,38 +1484,38 @@ static int fn_g_bpos(C674x *c, const C6xInsn *in, uint32_t np)
     }
     return 0;
 }
-static int fn_g_addkpc(C674x *c, const C6xInsn *in, uint32_t np)
+static FN_INL int fn_g_addkpc(C674x *c, const C6xInsn *in, uint32_t np)
 {
     FN_GCOND
     wr32(c, in->side, in->dst, (in->addr & ~31u) + in->disp, 0);
     return in->n;
 }
-static int fn_g_addk(C674x *c, const C6xInsn *in, uint32_t np)
+static FN_INL int fn_g_addk(C674x *c, const C6xInsn *in, uint32_t np)
 {
     FN_GCOND
     wr32(c, in->dside, in->dst, REG(in->dside, in->dst) + (uint32_t)in->cst, 0);
     return 0;
 }
-static int fn_g_addal(C674x *c, const C6xInsn *in, uint32_t np)
+static FN_INL int fn_g_addal(C674x *c, const C6xInsn *in, uint32_t np)
 {
     FN_GCOND
     int sh = in->mn == MN_ADDABL ? 0 : in->mn == MN_ADDAHL ? 1 : 2;
     wr32(c, in->dside, in->dst, REG(1, in->src2) + ((uint32_t)in->cst << sh), 0);
     return 0;
 }
-static int fn_g_extk(C674x *c, const C6xInsn *in, uint32_t np)
+static FN_INL int fn_g_extk(C674x *c, const C6xInsn *in, uint32_t np)
 {
     FN_GCOND
     wr32(c, in->dside, in->dst, (uint32_t)((int32_t)(REG(in->s2side, in->src2) << in->csta) >> in->cstb), 0);
     return 0;
 }
-static int fn_g_extuk(C674x *c, const C6xInsn *in, uint32_t np)
+static FN_INL int fn_g_extuk(C674x *c, const C6xInsn *in, uint32_t np)
 {
     FN_GCOND
     wr32(c, in->dside, in->dst, (REG(in->s2side, in->src2) << in->csta) >> in->cstb, 0);
     return 0;
 }
-static int fn_g_setclrk(C674x *c, const C6xInsn *in, uint32_t np)
+static FN_INL int fn_g_setclrk(C674x *c, const C6xInsn *in, uint32_t np)
 {
     FN_GCOND
     uint32_t v = REG(in->s2side, in->src2);
@@ -1511,7 +1524,7 @@ static int fn_g_setclrk(C674x *c, const C6xInsn *in, uint32_t np)
     wr32(c, in->dside, in->dst, in->mn == MN_SETK ? (v | mask) : (v & ~mask), 0);
     return 0;
 }
-static int fn_g_none(C674x *c, const C6xInsn *in, uint32_t np)
+static FN_INL int fn_g_none(C674x *c, const C6xInsn *in, uint32_t np)
 {
     return 0;
 }
@@ -1528,11 +1541,61 @@ static void init_fn(void)
     }
 }
 
+
+/* every handler, for the switch form (FN_SWITCH): one dispatch by index */
+#define FN_NAMES8(N, E, D) FNX(fn_##N##_gu) FNX(fn_##N##_gc) FNX(fn_##N##_ru) FNX(fn_##N##_rc) \
+    FNX(fn_##N##_gud) FNX(fn_##N##_gcd) FNX(fn_##N##_rud) FNX(fn_##N##_rcd)
+#define FN_NAMES4(N, LD) FNX(fn_m_##N##_u) FNX(fn_m_##N##_c) FNX(fn_m_##N##_ud) FNX(fn_m_##N##_cd)
+#define FN_ALL \
+    FN_OPS(FN_NAMES8) FN_MEMS(FN_NAMES4) \
+    FNX(fn_xk) \
+    FNX(fn_nop) \
+    FNX(fn_mem_u) \
+    FNX(fn_mem_ud) \
+    FNX(fn_mem_c) \
+    FNX(fn_mem_cd) \
+    FNX(fn_mvk_ud) \
+    FNX(fn_mvkh_ud) \
+    FNX(fn_mvk_u) \
+    FNX(fn_mvkh_u) \
+    FNX(fn_g_bnop) \
+    FNX(fn_g_bdisp) \
+    FNX(fn_g_breg) \
+    FNX(fn_g_callp) \
+    FNX(fn_g_bdec) \
+    FNX(fn_g_bpos) \
+    FNX(fn_g_addkpc) \
+    FNX(fn_g_addk) \
+    FNX(fn_g_addal) \
+    FNX(fn_g_extk) \
+    FNX(fn_g_extuk) \
+    FNX(fn_g_setclrk) \
+    FNX(fn_g_none)
+#define FNX(n) FI_##n,
+enum { FN_ALL FI_COUNT };
+#undef FNX
+#define FNX(n) n,
+static const C6xFn fn_all[FI_COUNT] = { FN_ALL };
+#undef FNX
+
+static void set_fn0(C6xInsn *in);
 static void set_fn(C6xInsn *in)
+{
+    set_fn0(in);
+#ifdef FN_SWITCH
+    for (int i = 0; i < FI_COUNT; i++) {
+        if (fn_all[i] == in->fn) {
+            in->fop = i;
+            break;
+        }
+    }
+#endif
+}
+
+static void set_fn0(C6xInsn *in)
 {
     bool u = in->ccr == -1, cr = in->ccr >= 0;
     in->fn = fn_xk;
-#ifndef NO_FN
     if (!u && !cr) {
         return;
     }
@@ -1587,13 +1650,29 @@ static void set_fn(C6xInsn *in)
     case XK_MVKHD: if (u) in->fn = fn_mvkh_ud; return;
     default: return;
     }
-#endif
 }
+
+#else
+static void set_fn(C6xInsn *in)
+{
+    (void)in;
+}
+static void init_fn(void)
+{
+}
+#endif
 
 static inline __attribute__((always_inline)) int exec_one(C674x *c, const C6xInsn *in, uint32_t next_pc)
 {
 #ifdef NO_FN
     return exec_xk(c, in, next_pc);
+#elif defined(FN_SWITCH)
+    switch (in->fop) {
+#define FNX(n) case FI_##n: return n(c, in, next_pc);
+    FN_ALL
+#undef FNX
+    default: __builtin_unreachable();
+    }
 #else
     return in->fn(c, in, next_pc);
 #endif
