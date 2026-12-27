@@ -40,6 +40,73 @@ const CARD = !/[?&#]card=0\b/.test(location.href) && (() => { try { return local
 const CARD_KEYS = IDBKeyRange.bound(`${RADIO}/card/`, `${RADIO}/card/\uffff`);
 const cardLoad = async () => (await tx('readonly', s => s.getAll(CARD_KEYS))).map(r => [+r.id.split('/')[2], r.data]);
 const cardPut = chunks => tx('readwrite', s => { for (const [i, data] of chunks) s.put({ id: `${RADIO}/card/${i}`, card: RADIO, data }); });
+const CARD_SIZE = 2 ** 32, CARD_CHUNK = 65536;   // the worker's default card: 4 GiB in 64 KB chunks
+const cardJob = { busy: false, what: '', fraction: 0, error: '', done: '' };   // export / import / erase, shown in state().card
+const cardChunkCount = async () => (await tx('readonly', s => s.getAllKeys(CARD_KEYS))).length;
+async function cardFlush() {     // a running radio: what it wrote goes to IndexedDB first
+  if (worker && dirty) { await save(); for (let i = 0; i < 100 && saving; i++) await new Promise(r => setTimeout(r, 50)); }
+}
+// cardExport(): the card as one 4 GiB raw image (a Blob made of the stored chunks and one shared zero chunk, so it
+// costs no memory beyond the chunks). Write it to a real card with any image writer, or mount it (partition at 4 MiB).
+async function cardExport() {
+  await cardFlush();
+  const chunks = await cardLoad();
+  if (!chunks.length) throw new Error('There is no microSD card yet: start the radio once (the card is made then), or import a card image.');
+  const map = new Map(chunks), zero = new Blob([new Uint8Array(CARD_CHUNK)]), parts = [];
+  for (let i = 0; i < CARD_SIZE / CARD_CHUNK; i++) parts.push(map.has(i) ? new Uint8Array(map.get(i)) : zero);
+  return new Blob(parts, { type: 'application/octet-stream' });
+}
+async function cardDownload(name) {
+  const blob = await cardExport(), a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name || `${MODEL.toLowerCase()}-microsd.img`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  return blob.size;
+}
+// cardImport(File|Blob): a raw card image (up to 4 GiB, whole sectors) replaces this radio's card; only chunks that
+// are not all zero are kept. A running radio is stopped first and started again on the new card.
+async function cardImport(file) {
+  if (cardJob.busy) throw new Error('the microSD card is busy');
+  const size = file.size;
+  if (!size || size % 512) throw new Error(`This is not a card image: ${size} bytes is not a whole number of 512-byte sectors.`);
+  if (size > CARD_SIZE) throw new Error(`The emulator's microSD card holds 4 GiB; this image is ${(size / 2 ** 30).toFixed(1)} GiB. Copy the files you need onto a 4 GiB image (or the exported card) instead.`);
+  const head = new Uint8Array(await file.slice(0, 512).arrayBuffer());
+  if (head[510] !== 0x55 || head[511] !== 0xAA) throw new Error('This is not a card image: its first sector has no partition table or boot sector (no 55 AA signature).');
+  Object.assign(cardJob, { busy: true, what: 'import', fraction: 0, error: '', done: '' });
+  const was = worker ? mode : null;
+  try {
+    if (was) await stop();
+    await tx('readwrite', s => s.delete(CARD_KEYS));
+    const STEP = 64 * CARD_CHUNK;   // read 4 MiB at a time, keep the chunks that hold data
+    let kept = 0;
+    for (let off = 0; off < size; off += STEP) {
+      const buf = await file.slice(off, Math.min(size, off + STEP)).arrayBuffer(), batch = [];
+      for (let o = 0; o < buf.byteLength; o += CARD_CHUNK) {
+        const n = Math.min(CARD_CHUNK, buf.byteLength - o), w = new Uint32Array(buf, o, n >> 2);
+        let any = false;
+        for (let k = 0; k < w.length; k++) if (w[k]) { any = true; break; }
+        if (any) { const c = new Uint8Array(CARD_CHUNK); c.set(new Uint8Array(buf, o, n)); batch.push([(off + o) / CARD_CHUNK, c.buffer]); }
+      }
+      if (batch.length) { await cardPut(batch); kept += batch.length; }
+      cardJob.fraction = Math.min(1, (off + STEP) / size);
+    }
+    cardJob.done = `card image imported (${(size / 2 ** 20).toFixed(0)} MiB, ${kept} chunks of 64 KB hold data)`;
+    return kept;
+  } catch (e) {
+    cardJob.error = String(e && e.message || e); throw e;
+  } finally {
+    cardJob.busy = false;
+    if (was) await start(was).catch(e => { error = String(e && e.message || e); });
+  }
+}
+// cardErase(): this radio's card goes; the next start makes a blank one (the radio formats nothing itself)
+async function cardErase() {
+  const was = worker ? mode : null;
+  if (was) await stop();
+  await tx('readwrite', s => s.delete(CARD_KEYS));
+  cardJob.done = 'card erased'; cardJob.error = '';
+  if (was) await start(was);
+}
 const dbGet = id => tx('readonly', s => s.get(id));
 const dbPut = rec => tx('readwrite', s => s.put(rec));
 const dbDel = id => tx('readwrite', s => s.delete(id));
@@ -61,7 +128,7 @@ function state() {
   return { phase, mode: phase === 'off' ? null : mode, elapsed: phase === 'off' ? 0 : Math.round((Date.now() - started) / 1000),
     boot_secs: readyAt ? Math.round((readyAt - started) / 1000) : 0, seq, error, ptt,
     audio: { streaming: audioSinks.size > 0 && phase !== 'off', rate: SOUND ? audioRate : 0, mic_samples: 0, sound: SOUND, level: Math.round(audioLevel) },
-    images, platform: 'web', engine,
+    images, platform: 'web', engine, card: { on: CARD, size: CARD_SIZE, ...cardJob },
     importer: { ...importer, elapsed: importer.running ? Math.round((Date.now() - importer.started) / 1000) : 0 } };
 }
 
@@ -229,6 +296,6 @@ if (window.AudioWorklet && ART['@audio-worklet.js']) {
 window.addEventListener('pagehide', () => { if (dirty) save(); });
 // rx(Int16Array 48 kHz): received audio into band A (the worker opens its squelch while it plays); needs sound on
 function rx(pcm) { if (worker && pcm && pcm.length) worker.postMessage({ t: 'rx', pcm }); }
-window.thd7xBackend = { state, start, stop, save, rx };
+window.thd7xBackend = { state, start, stop, save, rx, cardExport, cardDownload, cardImport, cardErase, cardChunkCount };
 loadList().catch(e => { error = 'IndexedDB: ' + e; importer.available = false; });
 })();
