@@ -372,3 +372,35 @@ chromium_sound.py d75 PASS (radio 0.996x, sound 0.60x over the run, 0.63x on the
 (radio 0.997x, sound 0.56x / 0.49x; RMS 5819) at host load 10-13; iteration 10 on this host: d75 0.56x, d74 0.51x. The gain
 shows in the controlled measurements above; in Chromium it is within the host's noise. chromium_page.py d74 (stock V1.11)
 and d75 (FrankenVerter V1.03, kind 'frank') PASS (card kept, IndexedDB version 1, no network, no page errors).
+
+### Iteration 12: pending-write wheel, packet chaining, SPLOOP epilog in run_kernel; where the DSP time goes
+
+Three changes, each held to the gate (speaker byte-identical on both live benchmarks, C674x suite cl6x -O0/-O3 12/12 PASS,
+Node wasm speaker identical to 40fea93):
+- Pending register writes sit in a timing wheel by the cycle they become visible (32 slots of 64): `commit()` drains
+  the slot of the cycle instead of scanning and compacting one list every cycle. Where one commit covers several
+  cycles with writes in more than one slot, they are applied in issue order (a sequence number), as the list did.
+- `run_plain()` chains packet records: each record keeps the record that ran after it last time (checked against the
+  arena's generation), so most packets skip the hash-table lookup.
+- `run_kernel()` also runs the SPLOOP cycles where only part of the stage issues (epilog), filtered as `step()` does.
+Measured (TH-D75 live benchmark, 10 s, squelch open; interleaved runs, host load 9-13):
+| | host instructions | cycles |
+|---|---|---|
+| 40fea93 | 78.50 G | 41.3-50.6 G (7 runs; 42.7-43.9 in the quieter ones) |
+| wheel + chaining (4d00b2f) | 80.60 G | 39.8-42.1 G (3 runs) |
+| + epilog (da4628b) | 80.22 G | 40.0-43.0 G (2 runs) |
+Squelch closed: 67.3 -> 69.5 G instructions, cycles 39.8-47.7 G -> 40.8-50.5 G. Wasm (Node, `node_dsp2.mjs ... 12 2
+tone.raw@8`, DSP side): 40fea93 20.87 / 18.03 / 17.59 s, this one 26.30 (first run) / 18.39 / 16.55 s. Chromium
+(chromium_sound.py d75, load 6-7, interleaved): this page 0.69x, 0.68x; the 40fea93 page 0.63x, 0.68x. In short: at
+most a few per cent, inside the host's noise. Not a user-visible gain; the pages are not offered for publishing.
+
+Where the time goes (DSP counters, 10 s live, squelch open): 137.4 M execute packets, 313 M instructions, 2.78 G
+cycles of which 2.56 G idle (skipped at once) and 91 M NOP cycles. Packets by path: 105.6 M from `run_plain()`'s
+records, 11.8 M from `run_kernel()`, 22.4 M through `step()` (21.2 M of them inside an SPLOOP, nearly all in its
+loading phase: the epilog change moved only 0.4 G host instructions). The DSP side costs ~54 G host instructions:
+~390 per packet, ~170 per DSP instruction, and the profile is flat (no source line above 4 %: the `xk` dispatch, the
+condition test, the pending write, the commit loop, the record walk). There is no single hot spot left to fix; what
+costs is the interpretation itself: reading the 80-byte `C6xInsn` fields, two levels of dispatch, the pending-write
+queue for every result. The next step is the packet translator: per record, pre-resolved operations (handler
+pointer, operand pointers, the condition folded into the handler), results with no delay slots written straight to
+a shadow register file at the end of the packet, and SPLOOP loading recorded once per loop address and replayed.
