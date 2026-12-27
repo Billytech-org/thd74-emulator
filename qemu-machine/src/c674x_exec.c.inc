@@ -212,7 +212,7 @@ static int pend_seq_cmp(const void *a, const void *b)
 /* writes of several cycles: in issue order, as one list would have them */
 static __attribute__((noinline)) void commit_merge(C674x *c, uint64_t span)
 {
-    C6xPend all[C6X_PW * C6X_PWCAP];
+    C6xPend *all = c->pwall;   /* not on the stack: QEMU builds zero-fill locals */
     unsigned m = 0;
 
     for (uint64_t d = c->pend_done + 1; d <= c->pend_done + span; d++) {

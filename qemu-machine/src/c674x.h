@@ -172,6 +172,7 @@ typedef struct C674x {
     uint64_t pend_done;     /* every write due up to this cycle is committed */
     uint32_t pend_seq;
     int npend;              /* writes pending in all slots */
+    C6xPend pwall[C6X_PW * C6X_PWCAP]; /* commit_merge()'s scratch */
     struct { uint64_t due; uint32_t to; } br[8];   /* taken branches in flight */
     int nbr;
     int nop_left;           /* multi-cycle NOP cycles still to run */
