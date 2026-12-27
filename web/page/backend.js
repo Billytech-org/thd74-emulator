@@ -43,8 +43,11 @@ const cardPut = chunks => tx('readwrite', s => { for (const [i, data] of chunks)
 const CARD_SIZE = 2 ** 32, CARD_CHUNK = 65536;   // the worker's default card: 4 GiB in 64 KB chunks
 const cardJob = { busy: false, what: '', fraction: 0, error: '', done: '' };   // export / import / erase, shown in state().card
 const cardChunkCount = async () => (await tx('readonly', s => s.getAllKeys(CARD_KEYS))).length;
-async function cardFlush() {     // a running radio: what it wrote goes to IndexedDB first
-  if (worker && dirty) { await save(); for (let i = 0; i < 100 && saving; i++) await new Promise(r => setTimeout(r, 50)); }
+let cardWriting = Promise.resolve();   // the card chunks of the last 'saved', on their way into IndexedDB
+async function cardFlush() {     // a running radio: what it wrote goes to IndexedDB first (whether or not a stat said so yet)
+  for (let i = 0; i < 100 && saving; i++) await new Promise(r => setTimeout(r, 50));
+  if (worker && phase !== 'off') { await save(); for (let i = 0; i < 100 && saving; i++) await new Promise(r => setTimeout(r, 50)); }
+  await cardWriting;
 }
 // cardExport(): the card as one 4 GiB raw image (a Blob made of the stored chunks and one shared zero chunk, so it
 // costs no memory beyond the chunks). Write it to a real card with any image writer, or mount it (partition at 4 MiB).
@@ -76,6 +79,7 @@ async function cardImport(file) {
   const was = worker ? mode : null;
   try {
     if (was) await stop();
+    await cardWriting;           // the last chunks of the old card land before it goes
     await tx('readwrite', s => s.delete(CARD_KEYS));
     const STEP = 64 * CARD_CHUNK;   // read 4 MiB at a time, keep the chunks that hold data
     let kept = 0;
@@ -103,6 +107,7 @@ async function cardImport(file) {
 async function cardErase() {
   const was = worker ? mode : null;
   if (was) await stop();
+  await cardWriting;
   await tx('readwrite', s => s.delete(CARD_KEYS));
   cardJob.done = 'card erased'; cardJob.error = '';
   if (was) await start(was);
@@ -147,7 +152,10 @@ function onWorker({ data: d }) {
   } else if (d.t === 'saved') {
     const rec = saving; saving = null;
     if (rec) { rec.settings = d.settings; dbPut(rec).catch(e => { error = 'settings not saved: ' + e; }); }
-    if (d.card && d.card.length) cardPut(d.card).catch(e => { error = 'microSD card not saved: ' + e; });
+    if (d.card && d.card.length) {
+      const chunks = d.card;
+      cardWriting = cardWriting.then(() => cardPut(chunks)).catch(e => { error = 'microSD card not saved: ' + e; });
+    }
   } else if (d.t === 'audio') {
     let e = 0;
     for (let i = 0; i < d.pcm.length; i++) e += d.pcm[i] * d.pcm[i];
