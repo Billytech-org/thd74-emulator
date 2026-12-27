@@ -459,6 +459,18 @@ uint8_t *X(e_dspw_out)(void)
         uint32_t n = dw_win[w].size, i = 0, j, a, len;
         while (i < n) {
             uint64_t x, y;
+            if (!(i & 127) && i + 128 <= n) {      /* whole equal blocks first: most of every window */
+                uint64_t d = 0;
+                for (int k = 0; k < 128; k += 8) {
+                    memcpy(&x, live + i + k, 8);
+                    memcpy(&y, sh + i + k, 8);
+                    d |= x ^ y;
+                }
+                if (!d) {
+                    i += 128;
+                    continue;
+                }
+            }
             memcpy(&x, live + i, 8);
             memcpy(&y, sh + i, 8);
             if (!(i & 7) && x == y) { i += 8; continue; }
