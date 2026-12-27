@@ -323,7 +323,19 @@ packet translator remains the one lever for sound and was not started (it does n
 speaker as the gate).
 Also dropped: the pending-write queue with 32-bit due cycles (12-byte entries instead of 16): live benchmark 79.25 -> 82.57 G
 open, 68.21 -> 70.83 G closed (speaker identical; the wrap-safe compares cost more than the smaller copies save).
-Final pages of iteration 10 (from b59b90f; the worker unchanged): th-d74 sha256 d1bd4781604561dc..., th-d75 1f19fcd61ee1c80e...;
+The same three operations as HTTP routes, in panel.py (desktop, Linux and Windows) and in backend.js (web), so that one
+panel.js serves both: `GET /api/card` (the raw image; desktop: streamed from RUN/card.img with Content-Disposition
+`th-d74-microsd.img`, 404 + error text without a card), `POST /api/card/import` (raw image as the body, header `X-Card-Image`
+required as `X-Updater-Name` is for /api/import; desktop: streamed to disk, zeros skipped (sparse), padded to 4 GiB because
+QEMU wants a power-of-2 card, the same three refusals, a running radio is stopped and started again on the new card),
+`POST /api/card/erase` (JSON body; a blank card from tools/sd_image.py, same restart). For a download button: on the web
+page call `thd7xBackend.cardDownload()` (a link to /api/card cannot reach the page's fetch layer); on the desktop a plain
+link to /api/card. Tests: `python3 -m pytest -q tests/test_panel_card.py` (panel.py without QEMU, synthetic 1 GiB card:
+import sparse, export 4 GiB with the marks, erase, refusals, header required) 5/5 PASS; with QEMU (-M thd74, a ready
+V1.11 image, outside the repo): start, export (4 GiB) while running, erase (radio restarts, ready after 10 s), import
+the export (radio restarts, ready after 6 s), export again equal: PASS. chromium_card_synth.py also drives the three routes.
+The Windows installer is NOT rebuilt (still 0.2.0 at eded6a1, without these routes; nothing in panel.js uses them yet).
+Final pages of iteration 10 (from 6c0f406; the worker unchanged): th-d74 sha256 d027f82020bd5f80..., th-d75 53780766f63eaf75...;
 chromium_page.py d74 stock, d75 stock and d75 FrankenVerter PASS (card kept, database version 1), chromium_rollback.py PASS
 against the iteration 9 D74 page, chromium_card.py PASS (d74, d75 stock, d75 FrankenVerter), chromium_card_synth.py PASS (both),
-chromium_sound.py d74 PASS (sound 0.39x at host load ~15).
+chromium_sound.py d74 PASS (radio 0.994x, sound 0.51x measured over the run, 0.39x on the status line at its end; host load ~13-15).
