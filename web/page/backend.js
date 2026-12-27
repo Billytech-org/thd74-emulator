@@ -240,6 +240,10 @@ async function route(method, path, query, init) {
       const body = new ReadableStream({ start(c) { sink = c; audioSinks.add(c); }, cancel() { audioSinks.delete(sink); } });
       return new Response(body, { headers: { 'Content-Type': 'application/octet-stream' } });
     }
+    if (path === '/api/card') {          // as panel.py: the card image (a link cannot reach this layer: use cardDownload())
+      try { return new Response(await cardExport(), { headers: { 'Content-Type': 'application/octet-stream' } }); }
+      catch (e) { return json({ ok: false, error: String(e && e.message || e) }, 404); }
+    }
     if (path.startsWith('/art/') && ART[path.slice(5)] !== undefined) return new Response(ART[path.slice(5)]);
     return new Response('not found', { status: 404 });
   }
@@ -249,6 +253,12 @@ async function route(method, path, query, init) {
     doImport(init.body, name);
     return json({ ok: true, ...state() });
   }
+  if (path === '/api/card/import') {   // as panel.py: the raw card image as the body, header X-Card-Image
+    try { await cardImport(init.body instanceof Blob ? init.body : new Blob([init.body])); }
+    catch (e) { return json({ ok: false, error: String(e && e.message || e), ...state() }, 400); }
+    return json({ ok: true, ...state() });
+  }
+  if (path === '/api/card/erase') { await cardErase(); return json({ ok: true, ...state() }); }
   if (path === '/api/mic') {   // raw s16le mono 48 kHz, as panel.py; into the DSP's mic input (needs sound on)
     const b = init.body instanceof ArrayBuffer ? init.body : ArrayBuffer.isView(init.body) ?
       init.body.buffer.slice(init.body.byteOffset, init.body.byteOffset + init.body.byteLength) : null;

@@ -53,6 +53,7 @@ import array
 import queue
 import select
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -1017,6 +1018,63 @@ class Handler(BaseHTTPRequestHandler):
             PRESENCE.leave()
             self.close_connection = True
 
+    def _card_export(self):
+        card = self.radio.card
+        if not card.exists():
+            return self._json({"ok": False, "error": "There is no microSD card image yet (start with --make-card, or import one)."}, 404)
+        size = card.stat().st_size
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(size))
+        self.send_header("Content-Disposition", f'attachment; filename="{RADIOS[RADIO]["model"].lower()}-microsd.img"')
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        with open(card, "rb") as f:                            # QEMU writes through: what the radio wrote is in it
+            while True:
+                b = f.read(1 << 20)
+                if not b:
+                    break
+                self.wfile.write(b)
+
+    def _card_import(self, n):
+        """POST /api/card/import: a raw card image (whole sectors, 55 AA in its first sector, at most 4 GiB) as the
+        body; written sparse, padded to 4 GiB (QEMU wants a power-of-2 card), then it replaces the card (the radio,
+        if running, is restarted on it). A custom header, as /api/import: a page elsewhere cannot send it."""
+        if "X-Card-Image" not in self.headers:
+            self.close_connection = True
+            return self._send(400, b"X-Card-Image missing", "text/plain")
+        err = card_check(n)
+        if err:
+            self.close_connection = True
+            return self._json({"ok": False, "error": err}, 400)
+        r = self.radio
+        tmp = r.card.with_name(r.card.name + ".import")
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            first = self.rfile.read(min(n, 512))
+            if len(first) < 512 or first[510:512] != b"\x55\xaa":
+                self.close_connection = True
+                return self._json({"ok": False, "error": CARD_NO_SIG}, 400)
+            with open(tmp, "wb") as f:
+                f.write(first)
+                left, zero = n - 512, bytes(1 << 20)
+                while left:
+                    b = self.rfile.read(min(left, 1 << 20))
+                    if not b:
+                        raise OSError("the upload ended early")
+                    if b == zero[:len(b)]:
+                        f.seek(len(b), 1)                      # sparse: zeros are not written
+                    else:
+                        f.write(b)
+                    left -= len(b)
+                f.truncate(CARD_SIZE)
+            with card_swap(r) as new:
+                os.replace(tmp, new)
+        except OSError as e:
+            tmp.unlink(missing_ok=True)
+            return self._json({"ok": False, "error": f"card not imported: {e}"}, 400)
+        return self._json({"ok": True, **r.state()})
+
     def do_GET(self):
         path, _, query = self.path.partition("?")
         r = self.radio
@@ -1040,6 +1098,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._file(self.art, path[len("/art/"):])
         if path == "/api/state":
             return self._json(r.state())
+        if path == "/api/card":                                # the microSD card image, for the user to keep
+            return self._card_export()
         if path == "/api/frame":                               # raw RGB 240x180; long-polls for a newer one
             since = int(dict(kv.split("=", 1) for kv in query.split("&") if "=" in kv).get("since", -1))
             with r.cond:
@@ -1054,6 +1114,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         r = self.radio
         n = int(self.headers.get("Content-Length") or 0)
+        if self.path == "/api/card/import":                    # streamed: up to 4 GiB
+            if not self._local():
+                return self._send(403, b"forbidden", "text/plain")
+            return self._card_import(n)
         if n > MAX_UPDATER:
             self.close_connection = True
             return self._send(413, b"too large", "text/plain")
@@ -1103,6 +1167,9 @@ class Handler(BaseHTTPRequestHandler):
                 except ti.Refused as e:
                     raise ValueError(str(e))
                 self.reload()
+            elif self.path == "/api/card/erase":                   # a blank card in its place
+                with card_swap(r) as new:
+                    make_card(new)
             elif self.path == "/api/key":
                 name, down = body["key"], bool(body["down"])
                 if name in ("PTT", "POWER"):
@@ -1173,6 +1240,38 @@ def find_images(a):
         images.setdefault(p.name[len("flash."):-len(".bin")], str(p))
     order = list(KINDS) + [k for k in LABELS if k not in KINDS]    # the importer's order: stock, frank, custom
     return dict(sorted(images.items(), key=lambda kv: (order.index(kv[0]) if kv[0] in order else 99, kv[0])))
+
+
+CARD_SIZE = 4 << 30
+CARD_NO_SIG = "This is not a card image: its first sector has no partition table or boot sector (no 55 AA signature)."
+
+
+def card_check(n):
+    """The refusals of the web page's card import, for a body of n bytes ('' = fine)."""
+    if not n or n % 512:
+        return f"This is not a card image: {n} bytes is not a whole number of 512-byte sectors."
+    if n > CARD_SIZE:
+        return (f"The emulator's microSD card holds 4 GiB; this image is {n / (1 << 30):.1f} GiB. Copy the files you "
+                "need onto a 4 GiB image (or the exported card) instead.")
+    return ""
+
+
+@contextlib.contextmanager
+def card_swap(radio):
+    """Replace the radio's card file: the radio stops, the caller writes the new card to the path it is given, the
+    radio starts again with the same image on the new card."""
+    was = radio.mode if radio.running() else None
+    if was:
+        radio.stop()
+    new = radio.card.with_name(radio.card.name + ".new")
+    new.unlink(missing_ok=True)
+    try:
+        yield new
+        os.replace(new, radio.card)
+    finally:
+        new.unlink(missing_ok=True)
+        if was:
+            radio.start(was)
 
 
 def make_card(path):
