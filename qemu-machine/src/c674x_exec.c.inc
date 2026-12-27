@@ -1424,6 +1424,98 @@ static int fn_mvkh_u(C674x *c, const C6xInsn *in, uint32_t np)
     return 0;
 }
 
+
+/* hand-decoded forms (exec_insn()'s own switch), condition tested here */
+#define FN_GCOND if (!cond_ccr(c, in)) { return 0; }
+static int fn_g_bnop(C674x *c, const C6xInsn *in, uint32_t np)
+{
+    if (cond_ccr(c, in)) {
+        branch(c, in->x == 0xff ? (in->addr & ~31u) + in->disp : REG(in->s2side, in->src2));
+    }
+    return in->n;
+}
+static int fn_g_bdisp(C674x *c, const C6xInsn *in, uint32_t np)
+{
+    FN_GCOND
+    branch(c, (in->addr & ~31u) + in->disp);
+    return 0;
+}
+static int fn_g_breg(C674x *c, const C6xInsn *in, uint32_t np)
+{
+    FN_GCOND
+    branch(c, REG(in->s2side, in->src2));
+    return 0;
+}
+static int fn_g_callp(C674x *c, const C6xInsn *in, uint32_t np)
+{
+    FN_GCOND
+    branch(c, (in->addr & ~31u) + in->disp);
+    wr32(c, in->side, 3, np, 0);
+    return 5;
+}
+static int fn_g_bdec(C674x *c, const C6xInsn *in, uint32_t np)
+{
+    FN_GCOND
+    int32_t v = (int32_t)REG(in->side, in->dst);
+    if (v >= 0) {
+        branch(c, (in->addr & ~31u) + in->disp);
+        wr32(c, in->side, in->dst, (uint32_t)(v - 1), 0);
+    }
+    return 0;
+}
+static int fn_g_bpos(C674x *c, const C6xInsn *in, uint32_t np)
+{
+    FN_GCOND
+    if ((int32_t)REG(in->side, in->dst) >= 0) {
+        branch(c, (in->addr & ~31u) + in->disp);
+    }
+    return 0;
+}
+static int fn_g_addkpc(C674x *c, const C6xInsn *in, uint32_t np)
+{
+    FN_GCOND
+    wr32(c, in->side, in->dst, (in->addr & ~31u) + in->disp, 0);
+    return in->n;
+}
+static int fn_g_addk(C674x *c, const C6xInsn *in, uint32_t np)
+{
+    FN_GCOND
+    wr32(c, in->dside, in->dst, REG(in->dside, in->dst) + (uint32_t)in->cst, 0);
+    return 0;
+}
+static int fn_g_addal(C674x *c, const C6xInsn *in, uint32_t np)
+{
+    FN_GCOND
+    int sh = in->mn == MN_ADDABL ? 0 : in->mn == MN_ADDAHL ? 1 : 2;
+    wr32(c, in->dside, in->dst, REG(1, in->src2) + ((uint32_t)in->cst << sh), 0);
+    return 0;
+}
+static int fn_g_extk(C674x *c, const C6xInsn *in, uint32_t np)
+{
+    FN_GCOND
+    wr32(c, in->dside, in->dst, (uint32_t)((int32_t)(REG(in->s2side, in->src2) << in->csta) >> in->cstb), 0);
+    return 0;
+}
+static int fn_g_extuk(C674x *c, const C6xInsn *in, uint32_t np)
+{
+    FN_GCOND
+    wr32(c, in->dside, in->dst, (REG(in->s2side, in->src2) << in->csta) >> in->cstb, 0);
+    return 0;
+}
+static int fn_g_setclrk(C674x *c, const C6xInsn *in, uint32_t np)
+{
+    FN_GCOND
+    uint32_t v = REG(in->s2side, in->src2);
+    int a = in->csta, b = in->cstb;
+    uint32_t mask = b >= a ? (uint32_t)(((uint64_t)1 << (b - a + 1)) - 1) << a : 0;
+    wr32(c, in->dside, in->dst, in->mn == MN_SETK ? (v | mask) : (v & ~mask), 0);
+    return 0;
+}
+static int fn_g_none(C674x *c, const C6xInsn *in, uint32_t np)
+{
+    return 0;
+}
+
 static void init_fn(void)
 {
     for (unsigned i = 0; i < sizeof(fn_mems) / sizeof(fn_mems[0]); i++) {
@@ -1465,6 +1557,30 @@ static void set_fn(C6xInsn *in)
         }
         return;
     }
+    case XK_GEN:
+        if (in->form || in->mn == MN_INVALID) {
+            return;
+        }
+        switch (in->mn) {
+        case MN_BNOP: in->fn = fn_g_bnop; return;
+        case MN_B:
+            in->fn = in->n == 0xff ? fn_g_bdisp : in->n == 0xfe ? fn_xk : fn_g_breg;
+            return;
+        case MN_CALLP: in->fn = fn_g_callp; return;
+        case MN_BDEC: in->fn = fn_g_bdec; return;
+        case MN_BPOS: in->fn = fn_g_bpos; return;
+        case MN_ADDKPC: in->fn = fn_g_addkpc; return;
+        case MN_ADDK: in->fn = fn_g_addk; return;
+        case MN_ADDABL: case MN_ADDAHL: case MN_ADDAWL: in->fn = fn_g_addal; return;
+        case MN_EXTK: in->fn = fn_g_extk; return;
+        case MN_EXTUK: in->fn = fn_g_extuk; return;
+        case MN_SETK: case MN_CLRK: in->fn = fn_g_setclrk; return;
+        case MN_SPLOOP: case MN_SPLOOPD: case MN_SPLOOPW: case MN_SPKERNEL: case MN_SPKERNELR:
+        case MN_SPMASK: case MN_SPMASKR: case MN_MARK: case MN_DDBG: case MN_EDBG:
+            in->fn = fn_g_none;
+            return;
+        default: return;
+        }
     case XK_MVK: if (u) in->fn = fn_mvk_u; return;
     case XK_MVKH: if (u) in->fn = fn_mvkh_u; return;
     case XK_MVKD: if (u) in->fn = fn_mvk_ud; return;
