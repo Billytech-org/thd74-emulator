@@ -599,7 +599,7 @@ static void cache_data(C674x *c, uint32_t addr, bool ld)
     k->l1d_lru[set] ^= 1;
 }
 
-static void exec_mem(C674x *c, const C6xInsn *in, bool direct)
+static inline __attribute__((always_inline)) void exec_mem_k(C674x *c, const C6xInsn *in, bool direct, int mn, bool ld)
 {
     int bs = in->s2side, br = in->src2;
     uint32_t base = REG(bs, br), addr, upd = 0;
@@ -628,18 +628,18 @@ static void exec_mem(C674x *c, const C6xInsn *in, bool direct)
         break;
     }
     addr &= ~(uint32_t)in->amask;
-    if (addr - c->watch_lo < c->watch_hi - c->watch_lo && c->watch && in->mn != MN_PLD) {
-        c->watch(c, addr, size, in->ld);
+    if (addr - c->watch_lo < c->watch_hi - c->watch_lo && c->watch && mn != MN_PLD) {
+        c->watch(c, addr, size, ld);
     }
-    if (c->cache && in->mn != MN_PLD) {
-        cache_data(c, addr, in->ld);
+    if (c->cache && mn != MN_PLD) {
+        cache_data(c, addr, ld);
         if (size == 8 && (addr & 63) > 56) {
-            cache_data(c, addr + 8, in->ld);    /* non-aligned pair across lines */
+            cache_data(c, addr + 8, ld);    /* non-aligned pair across lines */
         }
     }
-    if (in->ld) {
+    if (ld) {
         int ts = in->tside, d = in->dst;
-        switch (in->mn) {
+        switch (mn) {
         case MN_LDB: wr32(c, ts, d, (uint32_t)(int32_t)(int8_t)mem_rd(c, addr, 1), 4); break;
         case MN_LDBU: wr32(c, ts, d, mem_rd(c, addr, 1), 4); break;
         case MN_LDH: wr32(c, ts, d, (uint32_t)(int32_t)(int16_t)mem_rd(c, addr, 2), 4); break;
@@ -663,7 +663,7 @@ static void exec_mem(C674x *c, const C6xInsn *in, bool direct)
         }
     } else {
         int ts = in->tside, d = in->dst;
-        switch (in->mn) {
+        switch (mn) {
         case MN_STB: mem_wr(c, addr, REG(ts, d), 1); break;
         case MN_STH: mem_wr(c, addr, REG(ts, d), 2); break;
         case MN_STDW: case MN_STNDW: {
@@ -690,6 +690,11 @@ static void exec_mem(C674x *c, const C6xInsn *in, bool direct)
             wr32(c, bs, br, upd, 0);
         }
     }
+}
+
+static __attribute__((noinline)) void exec_mem(C674x *c, const C6xInsn *in, bool direct)
+{
+    exec_mem_k(c, in, direct, in->mn, in->ld);
 }
 
 /* -------------------------------------------------------------- branches */
@@ -1325,6 +1330,47 @@ static const struct { int mn, d; C6xFn f[8]; } fn_ops[] = {
 };
 static C6xFn fn_by_mn[MN_COUNT][8];
 
+#define FN_MEM(NAME, LD) \
+static int fn_m_##NAME##_u(C674x *c, const C6xInsn *in, uint32_t np) \
+{ exec_mem_k(c, in, false, MN_##NAME, LD); return in->prot ? 4 : 0; } \
+static int fn_m_##NAME##_c(C674x *c, const C6xInsn *in, uint32_t np) \
+{ if (FN_CC(c, in)) exec_mem_k(c, in, false, MN_##NAME, LD); return in->prot ? 4 : 0; } \
+static int fn_m_##NAME##_ud(C674x *c, const C6xInsn *in, uint32_t np) \
+{ exec_mem_k(c, in, true, MN_##NAME, LD); return in->prot ? 4 : 0; } \
+static int fn_m_##NAME##_cd(C674x *c, const C6xInsn *in, uint32_t np) \
+{ if (FN_CC(c, in)) exec_mem_k(c, in, true, MN_##NAME, LD); return in->prot ? 4 : 0; }
+FN_MEM(LDB, 1)
+FN_MEM(LDBU, 1)
+FN_MEM(LDH, 1)
+FN_MEM(LDHU, 1)
+FN_MEM(LDW, 1)
+FN_MEM(LDNW, 1)
+FN_MEM(LDDW, 1)
+FN_MEM(LDNDW, 1)
+FN_MEM(STB, 0)
+FN_MEM(STH, 0)
+FN_MEM(STW, 0)
+FN_MEM(STNW, 0)
+FN_MEM(STDW, 0)
+FN_MEM(STNDW, 0)
+static const struct { int mn; C6xFn f[4]; } fn_mems[] = {
+    { MN_LDB, { fn_m_LDB_u, fn_m_LDB_c, fn_m_LDB_ud, fn_m_LDB_cd } },
+    { MN_LDBU, { fn_m_LDBU_u, fn_m_LDBU_c, fn_m_LDBU_ud, fn_m_LDBU_cd } },
+    { MN_LDH, { fn_m_LDH_u, fn_m_LDH_c, fn_m_LDH_ud, fn_m_LDH_cd } },
+    { MN_LDHU, { fn_m_LDHU_u, fn_m_LDHU_c, fn_m_LDHU_ud, fn_m_LDHU_cd } },
+    { MN_LDW, { fn_m_LDW_u, fn_m_LDW_c, fn_m_LDW_ud, fn_m_LDW_cd } },
+    { MN_LDNW, { fn_m_LDNW_u, fn_m_LDNW_c, fn_m_LDNW_ud, fn_m_LDNW_cd } },
+    { MN_LDDW, { fn_m_LDDW_u, fn_m_LDDW_c, fn_m_LDDW_ud, fn_m_LDDW_cd } },
+    { MN_LDNDW, { fn_m_LDNDW_u, fn_m_LDNDW_c, fn_m_LDNDW_ud, fn_m_LDNDW_cd } },
+    { MN_STB, { fn_m_STB_u, fn_m_STB_c, fn_m_STB_ud, fn_m_STB_cd } },
+    { MN_STH, { fn_m_STH_u, fn_m_STH_c, fn_m_STH_ud, fn_m_STH_cd } },
+    { MN_STW, { fn_m_STW_u, fn_m_STW_c, fn_m_STW_ud, fn_m_STW_cd } },
+    { MN_STNW, { fn_m_STNW_u, fn_m_STNW_c, fn_m_STNW_ud, fn_m_STNW_cd } },
+    { MN_STDW, { fn_m_STDW_u, fn_m_STDW_c, fn_m_STDW_ud, fn_m_STDW_cd } },
+    { MN_STNDW, { fn_m_STNDW_u, fn_m_STNDW_c, fn_m_STNDW_ud, fn_m_STNDW_cd } },
+};
+static C6xFn fn_mem_by_mn[MN_COUNT][4];
+
 static int fn_xk(C674x *c, const C6xInsn *in, uint32_t np)
 {
     return exec_xk(c, in, np);
@@ -1380,6 +1426,9 @@ static int fn_mvkh_u(C674x *c, const C6xInsn *in, uint32_t np)
 
 static void init_fn(void)
 {
+    for (unsigned i = 0; i < sizeof(fn_mems) / sizeof(fn_mems[0]); i++) {
+        memcpy(fn_mem_by_mn[fn_mems[i].mn], fn_mems[i].f, sizeof(fn_mems[i].f));
+    }
     for (unsigned i = 0; i < sizeof(fn_ops) / sizeof(fn_ops[0]); i++) {
         if (fn_ops[i].d == mn_delay[fn_ops[i].mn]) {
             memcpy(fn_by_mn[fn_ops[i].mn], fn_ops[i].f, sizeof(fn_ops[i].f));
@@ -1407,8 +1456,15 @@ static void set_fn(C6xInsn *in)
         return;
     }
     case XK_NOP: in->fn = fn_nop; return;
-    case XK_MEM: in->fn = u ? fn_mem_u : fn_mem_c; return;
-    case XK_MEMD: in->fn = u ? fn_mem_ud : fn_mem_cd; return;
+    case XK_MEM: case XK_MEMD: {
+        int v = (u ? 0 : 1) + (in->xk == XK_MEMD ? 2 : 0);
+        if (in->mn < MN_COUNT && fn_mem_by_mn[in->mn][v]) {
+            in->fn = fn_mem_by_mn[in->mn][v];
+        } else {
+            in->fn = in->xk == XK_MEMD ? (u ? fn_mem_ud : fn_mem_cd) : (u ? fn_mem_u : fn_mem_c);
+        }
+        return;
+    }
     case XK_MVK: if (u) in->fn = fn_mvk_u; return;
     case XK_MVKH: if (u) in->fn = fn_mvkh_u; return;
     case XK_MVKD: if (u) in->fn = fn_mvk_ud; return;
