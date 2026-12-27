@@ -2288,11 +2288,17 @@ static void skip_nops(C674x *c, uint64_t end)
  * packet that is not in the decode cache yet or spans two fetch packets, an
  * SPLOOP or SPMASK packet, deferred DP stages, IDLE, a multi-cycle NOP.
  */
-/* run_plain()'s packet cache slot: word-aligned packets spread over the
- * whole table, a halfword-aligned one (compact code) in the other half */
+/* run_plain()'s packet cache slot (C6X_EPC_SIZE slots of 8 bytes) */
 static inline uint32_t epc_hash(uint32_t pc)
 {
-    return ((pc >> 2) ^ ((pc >> 1) & 1) << 12 ^ (pc >> 15)) & (C6X_EPC_SIZE - 1);
+    /*
+     * halfword index, the 256 KB of L2 RAM (where the radio's DSP code
+     * runs) without collisions; the top nibble moves other regions (shared
+     * RAM, DDR) elsewhere. The earlier hash cancelled bit 1 against bit 14:
+     * pc and pc ^ 0x4002 always collided and evicted each other, 5.8 M
+     * refills per 10 s of the live benchmark (now 0.13 M).
+     */
+    return ((pc >> 1) ^ ((pc >> 28) << 13)) & (C6X_EPC_SIZE - 1);
 }
 
 static void run_plain(C674x *c, uint64_t end)

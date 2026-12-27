@@ -102,7 +102,10 @@ typedef struct C6xInsn {
  * (stores last) and the address after it.
  */
 #define C6X_EPC_MAX 8
-#define C6X_EPC_SIZE 16384
+#ifndef C6X_EPC_BITS
+#define C6X_EPC_BITS 17
+#endif
+#define C6X_EPC_SIZE (1u << C6X_EPC_BITS)
 typedef struct C6xEPC {
     uint32_t pc;
     uint32_t next;
