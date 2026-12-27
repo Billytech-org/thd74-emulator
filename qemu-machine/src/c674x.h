@@ -56,6 +56,7 @@ typedef struct C6xForm {
 } C6xForm;
 
 /* one decoded instruction */
+struct C674x;
 typedef struct C6xInsn {
     uint32_t addr;          /* address of the instruction */
     uint32_t word;          /* 32-bit opcode (compact: the expanded opcode) */
@@ -94,6 +95,9 @@ typedef struct C6xInsn {
     uint8_t umask;          /* SPMASK bit of the unit (0: none) */
     uint8_t msh, amask;     /* load/store: offset shift, address bits cleared */
     int32_t fca, fcb;
+    /* the instruction's handler (exec_one), chosen from xk, mnemonic,
+     * operand kinds and condition at decode and by epc_direct() */
+    int (*fn)(struct C674x *, const struct C6xInsn *, uint32_t next_pc);
 } C6xInsn;
 
 /*

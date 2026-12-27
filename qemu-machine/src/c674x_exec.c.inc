@@ -753,7 +753,15 @@ static int unit_bit(const C6xInsn *in)
  * same cases in exec_table(); the operands come straight from the fields
  * prep_fast() filled in at decode.
  */
+static void prep_fast0(C6xInsn *in);
+static void set_fn(C6xInsn *in);
 static void prep_fast(C6xInsn *in)
+{
+    prep_fast0(in);
+    set_fn(in);
+}
+
+static void prep_fast0(C6xInsn *in)
 {
     const C6xForm *f;
     int n;
@@ -1127,7 +1135,7 @@ static int exec_insn(C674x *c, const C6xInsn *in, uint32_t next_pc)
 }
 
 /* exec_insn() with the common forms dispatched inline (C6xInsn.xk) */
-static inline __attribute__((always_inline)) int exec_one(C674x *c, const C6xInsn *in, uint32_t next_pc)
+static inline __attribute__((always_inline)) int exec_xk(C674x *c, const C6xInsn *in, uint32_t next_pc)
 {
     switch (in->xk) {
     case XK_FAST:
@@ -1179,6 +1187,244 @@ static inline __attribute__((always_inline)) int exec_one(C674x *c, const C6xIns
     default:
         return exec_insn(c, in, next_pc);
     }
+}
+
+
+/*
+ * Threaded dispatch: each instruction carries its handler (C6xInsn.fn),
+ * picked by set_fn() from the dispatch kind, the mnemonic, the operand kinds
+ * (both registers or not), the condition (none or a register) and, for the
+ * fast ALU forms, whether the result goes straight to the register file
+ * (epc_direct). The bodies are those of exec_fast() / exec_xk(); anything
+ * without a handler of its own goes through exec_xk().
+ */
+static inline __attribute__((always_inline)) uint32_t fn_setclr(uint32_t a, uint32_t b, int set)
+{
+    int lo = (b >> 5) & 31, hi = b & 31;
+    uint32_t mask = hi >= lo ? (uint32_t)(((uint64_t)1 << (hi - lo + 1)) - 1) << lo : 0;
+    return set ? (a | mask) : (a & ~mask);
+}
+#define FN_CC(c, in) ((c)->r[(in)->ccr] == 0) == ((in)->z != 0)
+#define FN_A(c, in) ((in)->fa < 64 ? (c)->r[(in)->fa] : (uint32_t)(in)->fca)
+#define FN_B(c, in) ((in)->fb < 64 ? (c)->r[(in)->fb] : (uint32_t)(in)->fcb)
+#define FN_OP(NAME, EXPR, D) \
+static int fn_##NAME##_gu(C674x *c, const C6xInsn *in, uint32_t np) \
+{ uint32_t a = FN_A(c, in), b = FN_B(c, in); (void)b; pend(c, in->fd, (EXPR), D); return 0; } \
+static int fn_##NAME##_gc(C674x *c, const C6xInsn *in, uint32_t np) \
+{ if (FN_CC(c, in)) { uint32_t a = FN_A(c, in), b = FN_B(c, in); (void)b; pend(c, in->fd, (EXPR), D); } return 0; } \
+static int fn_##NAME##_ru(C674x *c, const C6xInsn *in, uint32_t np) \
+{ uint32_t a = c->r[in->fa], b = c->r[in->fb]; (void)b; pend(c, in->fd, (EXPR), D); return 0; } \
+static int fn_##NAME##_rc(C674x *c, const C6xInsn *in, uint32_t np) \
+{ if (FN_CC(c, in)) { uint32_t a = c->r[in->fa], b = c->r[in->fb]; (void)b; pend(c, in->fd, (EXPR), D); } return 0; } \
+static int fn_##NAME##_gud(C674x *c, const C6xInsn *in, uint32_t np) \
+{ uint32_t a = FN_A(c, in), b = FN_B(c, in); (void)b; c->r[in->fd] = (EXPR); return 0; } \
+static int fn_##NAME##_gcd(C674x *c, const C6xInsn *in, uint32_t np) \
+{ if (FN_CC(c, in)) { uint32_t a = FN_A(c, in), b = FN_B(c, in); (void)b; c->r[in->fd] = (EXPR); } return 0; } \
+static int fn_##NAME##_rud(C674x *c, const C6xInsn *in, uint32_t np) \
+{ uint32_t a = c->r[in->fa], b = c->r[in->fb]; (void)b; c->r[in->fd] = (EXPR); return 0; } \
+static int fn_##NAME##_rcd(C674x *c, const C6xInsn *in, uint32_t np) \
+{ if (FN_CC(c, in)) { uint32_t a = c->r[in->fa], b = c->r[in->fb]; (void)b; c->r[in->fd] = (EXPR); } return 0; }
+
+FN_OP(ADD, a + b, 0)
+FN_OP(ADDU, a + b, 0)
+FN_OP(SUB, a - b, 0)
+FN_OP(SUBU, a - b, 0)
+FN_OP(AND, a & b, 0)
+FN_OP(ANDN, a & ~b, 0)
+FN_OP(OR, a | b, 0)
+FN_OP(XOR, a ^ b, 0)
+FN_OP(ADDSP, uf32(f32(a) + f32(b)), 3)
+FN_OP(SUBSP, uf32(f32(a) - f32(b)), 3)
+FN_OP(MPYSP, uf32(f32(a) * f32(b)), 3)
+FN_OP(CMPEQ, a == b, 0)
+FN_OP(CMPGT, (int32_t)a > (int32_t)b, 0)
+FN_OP(CMPLT, (int32_t)a < (int32_t)b, 0)
+FN_OP(CMPGTU, a > b, 0)
+FN_OP(CMPLTU, a < b, 0)
+FN_OP(CMPEQSP, f32(a) == f32(b), 0)
+FN_OP(CMPGTSP, f32(a) > f32(b), 0)
+FN_OP(CMPLTSP, f32(a) < f32(b), 0)
+FN_OP(ABSSP, uf32(f32(a)) & 0x7fffffff, 0)
+FN_OP(INTSP, uf32((float)(int32_t)a), 3)
+FN_OP(INTSPU, uf32((float)a), 3)
+FN_OP(SPTRUNC, to_int(trunc(f32(a))), 3)
+FN_OP(SPINT, to_int(round_mode(c, f32(a), in->side)), 3)
+FN_OP(RCPSP, rcp_approx(f32(a)), 0)
+FN_OP(EXT, (uint32_t)((int32_t)(a << ((b >> 5) & 31)) >> (b & 31)), 0)
+FN_OP(EXTU, (a << ((b >> 5) & 31)) >> (b & 31), 0)
+FN_OP(SET, fn_setclr(a, b, 1), 0)
+FN_OP(CLR, fn_setclr(a, b, 0), 0)
+FN_OP(SHL, (b & 0x3f) > 31 ? 0 : a << (b & 0x3f), 0)
+FN_OP(SHR, (uint32_t)((int32_t)a >> ((b & 0x3f) > 31 ? 31 : (b & 0x3f))), 0)
+FN_OP(SHRU, (b & 0x3f) > 31 ? 0 : a >> (b & 0x3f), 0)
+FN_OP(ROTL, (b & 31) ? (a << (b & 31)) | (a >> (32 - (b & 31))) : a, 1)
+FN_OP(ADD2, PK16(HI16(a) + HI16(b), LO16(a) + LO16(b)), 0)
+FN_OP(SUB2, PK16(HI16(a) - HI16(b), LO16(a) - LO16(b)), 0)
+FN_OP(PACK2, PK16(a, b), 0)
+FN_OP(PACKH2, PK16(a >> 16, b >> 16), 0)
+FN_OP(PACKHL2, PK16(a >> 16, b), 0)
+FN_OP(PACKLH2, PK16(a, b >> 16), 0)
+FN_OP(MVD, a, 3)
+FN_OP(MPY, (uint32_t)(LO16(a) * LO16(b)), 1)
+FN_OP(MPYU, ULO16(a) * ULO16(b), 1)
+FN_OP(MPYH, (uint32_t)(HI16(a) * HI16(b)), 1)
+FN_OP(MPYHL, (uint32_t)(HI16(a) * LO16(b)), 1)
+FN_OP(MPYLH, (uint32_t)(LO16(a) * HI16(b)), 1)
+FN_OP(DOTP2, (uint32_t)(HI16(a) * HI16(b) + LO16(a) * LO16(b)), 3)
+FN_OP(MPYI, a * b, 8)
+
+typedef int (*C6xFn)(C674x *, const C6xInsn *, uint32_t);
+static const struct { int mn, d; C6xFn f[8]; } fn_ops[] = {
+    { MN_ADD, 0, { fn_ADD_gu, fn_ADD_gc, fn_ADD_ru, fn_ADD_rc, fn_ADD_gud, fn_ADD_gcd, fn_ADD_rud, fn_ADD_rcd } },
+    { MN_ADDU, 0, { fn_ADDU_gu, fn_ADDU_gc, fn_ADDU_ru, fn_ADDU_rc, fn_ADDU_gud, fn_ADDU_gcd, fn_ADDU_rud, fn_ADDU_rcd } },
+    { MN_SUB, 0, { fn_SUB_gu, fn_SUB_gc, fn_SUB_ru, fn_SUB_rc, fn_SUB_gud, fn_SUB_gcd, fn_SUB_rud, fn_SUB_rcd } },
+    { MN_SUBU, 0, { fn_SUBU_gu, fn_SUBU_gc, fn_SUBU_ru, fn_SUBU_rc, fn_SUBU_gud, fn_SUBU_gcd, fn_SUBU_rud, fn_SUBU_rcd } },
+    { MN_AND, 0, { fn_AND_gu, fn_AND_gc, fn_AND_ru, fn_AND_rc, fn_AND_gud, fn_AND_gcd, fn_AND_rud, fn_AND_rcd } },
+    { MN_ANDN, 0, { fn_ANDN_gu, fn_ANDN_gc, fn_ANDN_ru, fn_ANDN_rc, fn_ANDN_gud, fn_ANDN_gcd, fn_ANDN_rud, fn_ANDN_rcd } },
+    { MN_OR, 0, { fn_OR_gu, fn_OR_gc, fn_OR_ru, fn_OR_rc, fn_OR_gud, fn_OR_gcd, fn_OR_rud, fn_OR_rcd } },
+    { MN_XOR, 0, { fn_XOR_gu, fn_XOR_gc, fn_XOR_ru, fn_XOR_rc, fn_XOR_gud, fn_XOR_gcd, fn_XOR_rud, fn_XOR_rcd } },
+    { MN_ADDSP, 3, { fn_ADDSP_gu, fn_ADDSP_gc, fn_ADDSP_ru, fn_ADDSP_rc, fn_ADDSP_gud, fn_ADDSP_gcd, fn_ADDSP_rud, fn_ADDSP_rcd } },
+    { MN_SUBSP, 3, { fn_SUBSP_gu, fn_SUBSP_gc, fn_SUBSP_ru, fn_SUBSP_rc, fn_SUBSP_gud, fn_SUBSP_gcd, fn_SUBSP_rud, fn_SUBSP_rcd } },
+    { MN_MPYSP, 3, { fn_MPYSP_gu, fn_MPYSP_gc, fn_MPYSP_ru, fn_MPYSP_rc, fn_MPYSP_gud, fn_MPYSP_gcd, fn_MPYSP_rud, fn_MPYSP_rcd } },
+    { MN_CMPEQ, 0, { fn_CMPEQ_gu, fn_CMPEQ_gc, fn_CMPEQ_ru, fn_CMPEQ_rc, fn_CMPEQ_gud, fn_CMPEQ_gcd, fn_CMPEQ_rud, fn_CMPEQ_rcd } },
+    { MN_CMPGT, 0, { fn_CMPGT_gu, fn_CMPGT_gc, fn_CMPGT_ru, fn_CMPGT_rc, fn_CMPGT_gud, fn_CMPGT_gcd, fn_CMPGT_rud, fn_CMPGT_rcd } },
+    { MN_CMPLT, 0, { fn_CMPLT_gu, fn_CMPLT_gc, fn_CMPLT_ru, fn_CMPLT_rc, fn_CMPLT_gud, fn_CMPLT_gcd, fn_CMPLT_rud, fn_CMPLT_rcd } },
+    { MN_CMPGTU, 0, { fn_CMPGTU_gu, fn_CMPGTU_gc, fn_CMPGTU_ru, fn_CMPGTU_rc, fn_CMPGTU_gud, fn_CMPGTU_gcd, fn_CMPGTU_rud, fn_CMPGTU_rcd } },
+    { MN_CMPLTU, 0, { fn_CMPLTU_gu, fn_CMPLTU_gc, fn_CMPLTU_ru, fn_CMPLTU_rc, fn_CMPLTU_gud, fn_CMPLTU_gcd, fn_CMPLTU_rud, fn_CMPLTU_rcd } },
+    { MN_CMPEQSP, 0, { fn_CMPEQSP_gu, fn_CMPEQSP_gc, fn_CMPEQSP_ru, fn_CMPEQSP_rc, fn_CMPEQSP_gud, fn_CMPEQSP_gcd, fn_CMPEQSP_rud, fn_CMPEQSP_rcd } },
+    { MN_CMPGTSP, 0, { fn_CMPGTSP_gu, fn_CMPGTSP_gc, fn_CMPGTSP_ru, fn_CMPGTSP_rc, fn_CMPGTSP_gud, fn_CMPGTSP_gcd, fn_CMPGTSP_rud, fn_CMPGTSP_rcd } },
+    { MN_CMPLTSP, 0, { fn_CMPLTSP_gu, fn_CMPLTSP_gc, fn_CMPLTSP_ru, fn_CMPLTSP_rc, fn_CMPLTSP_gud, fn_CMPLTSP_gcd, fn_CMPLTSP_rud, fn_CMPLTSP_rcd } },
+    { MN_ABSSP, 0, { fn_ABSSP_gu, fn_ABSSP_gc, fn_ABSSP_ru, fn_ABSSP_rc, fn_ABSSP_gud, fn_ABSSP_gcd, fn_ABSSP_rud, fn_ABSSP_rcd } },
+    { MN_INTSP, 3, { fn_INTSP_gu, fn_INTSP_gc, fn_INTSP_ru, fn_INTSP_rc, fn_INTSP_gud, fn_INTSP_gcd, fn_INTSP_rud, fn_INTSP_rcd } },
+    { MN_INTSPU, 3, { fn_INTSPU_gu, fn_INTSPU_gc, fn_INTSPU_ru, fn_INTSPU_rc, fn_INTSPU_gud, fn_INTSPU_gcd, fn_INTSPU_rud, fn_INTSPU_rcd } },
+    { MN_SPTRUNC, 3, { fn_SPTRUNC_gu, fn_SPTRUNC_gc, fn_SPTRUNC_ru, fn_SPTRUNC_rc, fn_SPTRUNC_gud, fn_SPTRUNC_gcd, fn_SPTRUNC_rud, fn_SPTRUNC_rcd } },
+    { MN_SPINT, 3, { fn_SPINT_gu, fn_SPINT_gc, fn_SPINT_ru, fn_SPINT_rc, fn_SPINT_gud, fn_SPINT_gcd, fn_SPINT_rud, fn_SPINT_rcd } },
+    { MN_RCPSP, 0, { fn_RCPSP_gu, fn_RCPSP_gc, fn_RCPSP_ru, fn_RCPSP_rc, fn_RCPSP_gud, fn_RCPSP_gcd, fn_RCPSP_rud, fn_RCPSP_rcd } },
+    { MN_EXT, 0, { fn_EXT_gu, fn_EXT_gc, fn_EXT_ru, fn_EXT_rc, fn_EXT_gud, fn_EXT_gcd, fn_EXT_rud, fn_EXT_rcd } },
+    { MN_EXTU, 0, { fn_EXTU_gu, fn_EXTU_gc, fn_EXTU_ru, fn_EXTU_rc, fn_EXTU_gud, fn_EXTU_gcd, fn_EXTU_rud, fn_EXTU_rcd } },
+    { MN_SET, 0, { fn_SET_gu, fn_SET_gc, fn_SET_ru, fn_SET_rc, fn_SET_gud, fn_SET_gcd, fn_SET_rud, fn_SET_rcd } },
+    { MN_CLR, 0, { fn_CLR_gu, fn_CLR_gc, fn_CLR_ru, fn_CLR_rc, fn_CLR_gud, fn_CLR_gcd, fn_CLR_rud, fn_CLR_rcd } },
+    { MN_SHL, 0, { fn_SHL_gu, fn_SHL_gc, fn_SHL_ru, fn_SHL_rc, fn_SHL_gud, fn_SHL_gcd, fn_SHL_rud, fn_SHL_rcd } },
+    { MN_SHR, 0, { fn_SHR_gu, fn_SHR_gc, fn_SHR_ru, fn_SHR_rc, fn_SHR_gud, fn_SHR_gcd, fn_SHR_rud, fn_SHR_rcd } },
+    { MN_SHRU, 0, { fn_SHRU_gu, fn_SHRU_gc, fn_SHRU_ru, fn_SHRU_rc, fn_SHRU_gud, fn_SHRU_gcd, fn_SHRU_rud, fn_SHRU_rcd } },
+    { MN_ROTL, 1, { fn_ROTL_gu, fn_ROTL_gc, fn_ROTL_ru, fn_ROTL_rc, fn_ROTL_gud, fn_ROTL_gcd, fn_ROTL_rud, fn_ROTL_rcd } },
+    { MN_ADD2, 0, { fn_ADD2_gu, fn_ADD2_gc, fn_ADD2_ru, fn_ADD2_rc, fn_ADD2_gud, fn_ADD2_gcd, fn_ADD2_rud, fn_ADD2_rcd } },
+    { MN_SUB2, 0, { fn_SUB2_gu, fn_SUB2_gc, fn_SUB2_ru, fn_SUB2_rc, fn_SUB2_gud, fn_SUB2_gcd, fn_SUB2_rud, fn_SUB2_rcd } },
+    { MN_PACK2, 0, { fn_PACK2_gu, fn_PACK2_gc, fn_PACK2_ru, fn_PACK2_rc, fn_PACK2_gud, fn_PACK2_gcd, fn_PACK2_rud, fn_PACK2_rcd } },
+    { MN_PACKH2, 0, { fn_PACKH2_gu, fn_PACKH2_gc, fn_PACKH2_ru, fn_PACKH2_rc, fn_PACKH2_gud, fn_PACKH2_gcd, fn_PACKH2_rud, fn_PACKH2_rcd } },
+    { MN_PACKHL2, 0, { fn_PACKHL2_gu, fn_PACKHL2_gc, fn_PACKHL2_ru, fn_PACKHL2_rc, fn_PACKHL2_gud, fn_PACKHL2_gcd, fn_PACKHL2_rud, fn_PACKHL2_rcd } },
+    { MN_PACKLH2, 0, { fn_PACKLH2_gu, fn_PACKLH2_gc, fn_PACKLH2_ru, fn_PACKLH2_rc, fn_PACKLH2_gud, fn_PACKLH2_gcd, fn_PACKLH2_rud, fn_PACKLH2_rcd } },
+    { MN_MVD, 3, { fn_MVD_gu, fn_MVD_gc, fn_MVD_ru, fn_MVD_rc, fn_MVD_gud, fn_MVD_gcd, fn_MVD_rud, fn_MVD_rcd } },
+    { MN_MPY, 1, { fn_MPY_gu, fn_MPY_gc, fn_MPY_ru, fn_MPY_rc, fn_MPY_gud, fn_MPY_gcd, fn_MPY_rud, fn_MPY_rcd } },
+    { MN_MPYU, 1, { fn_MPYU_gu, fn_MPYU_gc, fn_MPYU_ru, fn_MPYU_rc, fn_MPYU_gud, fn_MPYU_gcd, fn_MPYU_rud, fn_MPYU_rcd } },
+    { MN_MPYH, 1, { fn_MPYH_gu, fn_MPYH_gc, fn_MPYH_ru, fn_MPYH_rc, fn_MPYH_gud, fn_MPYH_gcd, fn_MPYH_rud, fn_MPYH_rcd } },
+    { MN_MPYHL, 1, { fn_MPYHL_gu, fn_MPYHL_gc, fn_MPYHL_ru, fn_MPYHL_rc, fn_MPYHL_gud, fn_MPYHL_gcd, fn_MPYHL_rud, fn_MPYHL_rcd } },
+    { MN_MPYLH, 1, { fn_MPYLH_gu, fn_MPYLH_gc, fn_MPYLH_ru, fn_MPYLH_rc, fn_MPYLH_gud, fn_MPYLH_gcd, fn_MPYLH_rud, fn_MPYLH_rcd } },
+    { MN_DOTP2, 3, { fn_DOTP2_gu, fn_DOTP2_gc, fn_DOTP2_ru, fn_DOTP2_rc, fn_DOTP2_gud, fn_DOTP2_gcd, fn_DOTP2_rud, fn_DOTP2_rcd } },
+    { MN_MPYI, 8, { fn_MPYI_gu, fn_MPYI_gc, fn_MPYI_ru, fn_MPYI_rc, fn_MPYI_gud, fn_MPYI_gcd, fn_MPYI_rud, fn_MPYI_rcd } },
+};
+static C6xFn fn_by_mn[MN_COUNT][8];
+
+static int fn_xk(C674x *c, const C6xInsn *in, uint32_t np)
+{
+    return exec_xk(c, in, np);
+}
+static int fn_nop(C674x *c, const C6xInsn *in, uint32_t np)
+{
+    return in->n - 1;
+}
+static int fn_mem_u(C674x *c, const C6xInsn *in, uint32_t np)
+{
+    exec_mem(c, in, false);
+    return in->prot ? 4 : 0;
+}
+static int fn_mem_ud(C674x *c, const C6xInsn *in, uint32_t np)
+{
+    exec_mem(c, in, true);
+    return in->prot ? 4 : 0;
+}
+static int fn_mem_c(C674x *c, const C6xInsn *in, uint32_t np)
+{
+    if (FN_CC(c, in)) {
+        exec_mem(c, in, false);
+    }
+    return in->prot ? 4 : 0;
+}
+static int fn_mem_cd(C674x *c, const C6xInsn *in, uint32_t np)
+{
+    if (FN_CC(c, in)) {
+        exec_mem(c, in, true);
+    }
+    return in->prot ? 4 : 0;
+}
+static int fn_mvk_ud(C674x *c, const C6xInsn *in, uint32_t np)
+{
+    REG(in->dside, in->dst) = (uint32_t)in->cst;
+    return 0;
+}
+static int fn_mvkh_ud(C674x *c, const C6xInsn *in, uint32_t np)
+{
+    REG(in->dside, in->dst) = (REG(in->dside, in->dst) & 0xffff) | ((uint32_t)in->cst & 0xffff0000);
+    return 0;
+}
+static int fn_mvk_u(C674x *c, const C6xInsn *in, uint32_t np)
+{
+    wr32(c, in->dside, in->dst, (uint32_t)in->cst, 0);
+    return 0;
+}
+static int fn_mvkh_u(C674x *c, const C6xInsn *in, uint32_t np)
+{
+    wr32(c, in->dside, in->dst, (REG(in->dside, in->dst) & 0xffff) | ((uint32_t)in->cst & 0xffff0000), 0);
+    return 0;
+}
+
+static void init_fn(void)
+{
+    for (unsigned i = 0; i < sizeof(fn_ops) / sizeof(fn_ops[0]); i++) {
+        if (fn_ops[i].d == mn_delay[fn_ops[i].mn]) {
+            memcpy(fn_by_mn[fn_ops[i].mn], fn_ops[i].f, sizeof(fn_ops[i].f));
+        }
+    }
+}
+
+static void set_fn(C6xInsn *in)
+{
+    bool u = in->ccr == -1, cr = in->ccr >= 0;
+    in->fn = fn_xk;
+#ifndef NO_FN
+    if (!u && !cr) {
+        return;
+    }
+    switch (in->xk) {
+    case XK_FAST: case XK_FASTD: {
+        if (in->mn >= MN_COUNT) {
+            return;
+        }
+        int v = (u ? 0 : 1) + (in->fa < 64 && in->fb < 64 ? 2 : 0) + (in->xk == XK_FASTD ? 4 : 0);
+        if (fn_by_mn[in->mn][v]) {
+            in->fn = fn_by_mn[in->mn][v];
+        }
+        return;
+    }
+    case XK_NOP: in->fn = fn_nop; return;
+    case XK_MEM: in->fn = u ? fn_mem_u : fn_mem_c; return;
+    case XK_MEMD: in->fn = u ? fn_mem_ud : fn_mem_cd; return;
+    case XK_MVK: if (u) in->fn = fn_mvk_u; return;
+    case XK_MVKH: if (u) in->fn = fn_mvkh_u; return;
+    case XK_MVKD: if (u) in->fn = fn_mvk_ud; return;
+    case XK_MVKHD: if (u) in->fn = fn_mvkh_ud; return;
+    default: return;
+    }
+#endif
+}
+
+static inline __attribute__((always_inline)) int exec_one(C674x *c, const C6xInsn *in, uint32_t next_pc)
+{
+#ifdef NO_FN
+    return exec_xk(c, in, next_pc);
+#else
+    return in->fn(c, in, next_pc);
+#endif
 }
 
 static void exec_table(C674x *c, const C6xInsn *in, const uint32_t *dlo)
@@ -2624,6 +2870,7 @@ void c674x_init(C674x *c, const C6xMem *mem)
     static bool once;
     if (!once) {
         init_delays();
+        init_fn();
         once = true;
     }
     memset(c, 0, sizeof(*c));
@@ -2871,6 +3118,7 @@ static void epc_direct(C6xInsn *in, int k)
         if (ok) {
             in[j].xk = in[j].xk == XK_FAST ? XK_FASTD : in[j].xk == XK_MVK ? XK_MVKD :
                        in[j].xk == XK_MVKH ? XK_MVKHD : XK_MEMD;
+            set_fn(&in[j]);
         }
     }
 }
