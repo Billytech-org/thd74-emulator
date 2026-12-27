@@ -510,3 +510,17 @@ Where the wasm time goes (V8 `--perf-basic-prof`, same run): `c674x_run` 39 %, `
 every one of the 2369 messages. They now skip equal 128-byte blocks first (f5ff13a): 120.3 -> 114.5 G (-4.8 %),
 speaker md5 identical; the two functions fall to 2.3 %. 512-byte blocks: 116.2 G (worse, dropped).
 Not offered for publishing on its own (about 5 % in wasm; the pages are not rebuilt).
+
+### Iteration 16: what iterations 12-15 add up to in the browser; pages rebuilt
+Node wasm lock-step TH-D75 12 s (`node_dsp2.mjs ... 12 2 tone.raw@8`, whole process, 2 interleaved rounds, speaker md5
+eea15a46... in all): the published-candidate engine 40fea93 130.17 / 130.17 G host instructions, DSP side 18.0 / 18.2 s;
+HEAD 114.48 / 114.49 G, DSP side 15.7 / 15.9 s: -12.1 % instructions, -13 % DSP time.
+Chromium, `chromium_sound.py d75` with the stock V1.03 updater, host load 5-7, interleaved: HEAD page 0.73x, 0.73x
+real time for sound (status line 0.76x, 0.75x); 40fea93 page 0.68x, 0.65x (0.58x, 0.63x). About +10 % measured sound
+speed, so the pages are rebuilt from f777378 and offered again. Tested on them: `chromium_sound.py d74` PASS (radio
+1.010x, sound 0.80x, status line 0.83x, load ~5-6), `chromium_page.py` d74 stock, d75 stock, d75 FrankenVerter PASS
+(themes, knob, reload, card, no network, no errors), `chromium_card_synth.py d75` PASS, `chromium_rollback.py` (new page, it11 page, new page)
+PASS, `importer_fixtures.mjs` PASS, `release_check.sh` 0 findings.
+Tried and dropped (Node, same run): `-mbulk-memory` 117.2 G and `-mbulk-memory -msimd128` 117.2 G against 114.5 G
+(memory.copy for the many small copies loses in V8); `-O3` gives a byte-identical wasm to `-O2` under zig cc 0.13.
+`build.py` takes `THD7X_WASM_OPT` and passes `THD7X_WASM_CFLAGS` to the link too, for such experiments.
