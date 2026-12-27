@@ -2629,15 +2629,32 @@ static void run_kernel(C674x *c, uint64_t end)
             c->sp.kmaxlc[r] = n ? hi : 0;
             c->sp.kvalid |= 1u << r;
         }
-        /* every instruction of the stage: k - lc in [1, started * ii) */
-        if (k - c->sp.kmaxlc[r] <= 0 || k - c->sp.kminlc[r] >= c->sp.started * c->sp.ii) {
-            return;
-        }
+        int lim = c->sp.started * c->sp.ii;
+        bool all = k - c->sp.kmaxlc[r] > 0 && k - c->sp.kminlc[r] < lim;
         if (c->sp.creg) {
             c->sp.cond[c->sp.k & 3] = cond_true(c, c->sp.creg, c->sp.z);
         }
         int n = c->sp.kn[r];
-        if (n) {
+        if (!all) {
+            /* prolog stages of a reload-free loop or the epilog: only the
+             * instructions with k - lc in [1, started * ii), as step() */
+            const uint8_t *idx = c->sp.kidx[r];
+            uint32_t pc = c->pc;
+            int m = 0;
+            for (int i = 0; i < n; i++) {
+                const C6xLoopInsn *e = &c->sp.buf[idx[i]];
+                int dk = k - e->lc;
+                if (dk <= 0 || dk >= lim) {
+                    continue;
+                }
+                exec_one(c, &e->insn, pc);
+                m++;
+            }
+            if (m) {
+                c->packets++;
+                c->insns += m;
+            }
+        } else if (n) {
             const uint8_t *idx = c->sp.kidx[r];
             uint32_t pc = c->pc;
             c->packets++;
