@@ -58,7 +58,15 @@ with sync_playwright() as p:
     check(r['inSize'] == 2 ** 30 and r['outSize'] == 2 ** 32 and all(r['cmp']) and r['tail'],
           f"1 GiB card imported, exported as 4 GiB with the same data and zeros after ({r['cmp']}, {r['st']['done']})")
     check(r['n'] == 5, f"the 4 GiB card's chunks are gone (stored {r['n']})")
-    pg.evaluate('() => window.thd7xBackend.cardErase()')
+    # the same through the routes panel.js uses on the desktop too (panel.py has the same three)
+    r = pg.evaluate('''async () => { const g = await fetch('/api/card'), b = await g.blob();
+        const i = await (await fetch('/api/card/import', { method: 'POST', headers: { 'X-Card-Image': '1' }, body: b })).json();
+        const bad = await fetch('/api/card/import', { method: 'POST', headers: { 'X-Card-Image': '1' }, body: new Blob([new Uint8Array(1000)]) });
+        const e = await (await fetch('/api/card/erase', { method: 'POST', body: '{}' })).json();
+        const g2 = await fetch('/api/card');
+        return { get: g.status, size: b.size, imp: i.ok, bad: bad.status, badText: (await bad.json()).error, erase: e.ok, get2: g2.status }; }''')
+    check(r['get'] == 200 and r['size'] == 2 ** 32 and r['imp'] and r['bad'] == 400 and 'sectors' in r['badText']
+          and r['erase'] and r['get2'] == 404, f'routes /api/card, /api/card/import, /api/card/erase ({r})')
     check(pg.evaluate('() => window.thd7xBackend.cardChunkCount()') == 0, 'erase leaves no chunks')
     e = pg.evaluate('() => window.thd7xBackend.cardExport().then(() => "", e => e.message)')
     check('no microSD card yet' in e, f'export of no card refused ({e[:50]}...)')

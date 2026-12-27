@@ -255,7 +255,7 @@ async function route(method, path, query, init) {
   }
   if (path === '/api/card/import') {   // as panel.py: the raw card image as the body, header X-Card-Image
     try { await cardImport(init.body instanceof Blob ? init.body : new Blob([init.body])); }
-    catch (e) { return json({ ok: false, error: String(e && e.message || e), ...state() }, 400); }
+    catch (e) { return json({ ok: false, ...state(), error: String(e && e.message || e) }, 400); }
     return json({ ok: true, ...state() });
   }
   if (path === '/api/card/erase') { await cardErase(); return json({ ok: true, ...state() }); }
