@@ -599,7 +599,7 @@ static void cache_data(C674x *c, uint32_t addr, bool ld)
     k->l1d_lru[set] ^= 1;
 }
 
-static void exec_mem(C674x *c, const C6xInsn *in)
+static void exec_mem(C674x *c, const C6xInsn *in, bool direct)
 {
     int bs = in->s2side, br = in->src2;
     uint32_t base = REG(bs, br), addr, upd = 0;
@@ -669,7 +669,11 @@ static void exec_mem(C674x *c, const C6xInsn *in)
         }
     }
     if (modify) {
-        wr32(c, bs, br, upd, 0);
+        if (direct) {
+            REG(bs, br) = upd;                  /* epc_direct(): nothing else reads it */
+        } else {
+            wr32(c, bs, br, upd, 0);
+        }
     }
 }
 
@@ -709,7 +713,10 @@ static void exec_table(C674x *c, const C6xInsn *in, const uint32_t *dlo);
 /* ----------------------------------------------------------- fast path */
 
 /* run_plain()'s dispatch of an instruction (C6xInsn.xk) */
-enum { XK_GEN, XK_FAST, XK_MEM, XK_NOP, XK_MVK, XK_MVKH };
+enum { XK_GEN, XK_FAST, XK_MEM, XK_NOP, XK_MVK, XK_MVKH,
+       /* run_plain() records only: the same with the delay-0 result written
+        * straight to the register file (epc_direct() decides) */
+       XK_FASTD, XK_MVKD, XK_MVKHD, XK_MEMD };
 
 /* the condition, from the decoded register index (C6xInsn.ccr) */
 static inline __attribute__((always_inline)) bool cond_ccr(const C674x *c, const C6xInsn *in)
@@ -826,7 +833,7 @@ static void prep_fast(C6xInsn *in)
     in->xk = XK_FAST;
 }
 
-static inline __attribute__((always_inline)) void exec_fast(C674x *c, const C6xInsn *in)
+static inline __attribute__((always_inline)) void exec_fast(C674x *c, const C6xInsn *in, bool direct)
 {
     uint32_t a = in->fa < 64 ? c->r[in->fa] : (uint32_t)in->fca;
     uint32_t b = in->fb < 64 ? c->r[in->fb] : (uint32_t)in->fcb;
@@ -914,7 +921,11 @@ static inline __attribute__((always_inline)) void exec_fast(C674x *c, const C6xI
         exec_table(c, in, NULL);
         return;
     }
-    pend(c, in->fd, r, mn_delay[in->mn]);
+    if (direct) {
+        c->r[in->fd] = r;
+    } else {
+        pend(c, in->fd, r, mn_delay[in->mn]);
+    }
 }
 
 /* returns the number of NOP cycles this instruction adds to its packet */
@@ -973,7 +984,7 @@ static int exec_insn(C674x *c, const C6xInsn *in, uint32_t next_pc)
         return in->mn == MN_NOP ? in->n - 1 : in->prot ? 4 : 0;
     }
     if (in->fast) {
-        exec_fast(c, in);
+        exec_fast(c, in, false);
         return 0;
     }
     if (in->form) {
@@ -999,7 +1010,7 @@ static int exec_insn(C674x *c, const C6xInsn *in, uint32_t next_pc)
     case MN_LDB: case MN_LDBU: case MN_LDH: case MN_LDHU: case MN_LDW: case MN_LDNW:
     case MN_LDDW: case MN_LDNDW: case MN_STB: case MN_STH: case MN_STW: case MN_STNW:
     case MN_STDW: case MN_STNDW: case MN_PLD:
-        exec_mem(c, in);
+        exec_mem(c, in, false);
         return in->prot ? 4 : 0;
     case MN_ADDABL: case MN_ADDAHL: case MN_ADDAWL: {
         int sh = in->mn == MN_ADDABL ? 0 : in->mn == MN_ADDAHL ? 1 : 2;
@@ -1106,12 +1117,34 @@ static inline __attribute__((always_inline)) int exec_one(C674x *c, const C6xIns
     switch (in->xk) {
     case XK_FAST:
         if (cond_ccr(c, in)) {
-            exec_fast(c, in);
+            exec_fast(c, in, false);
         }
+        return 0;
+    case XK_MEMD:
+        if (cond_ccr(c, in)) {
+            exec_mem(c, in, true);
+        }
+        return in->prot ? 4 : 0;
+    case XK_FASTD:
+        if (cond_ccr(c, in)) {
+            exec_fast(c, in, true);
+        }
+        return 0;
+    case XK_MVKD:
+        if (!cond_ccr(c, in)) {
+            return in->prot ? 4 : 0;
+        }
+        REG(in->dside, in->dst) = (uint32_t)in->cst;
+        return 0;
+    case XK_MVKHD:
+        if (!cond_ccr(c, in)) {
+            return in->prot ? 4 : 0;
+        }
+        REG(in->dside, in->dst) = (REG(in->dside, in->dst) & 0xffff) | ((uint32_t)in->cst & 0xffff0000);
         return 0;
     case XK_MEM:
         if (cond_ccr(c, in)) {
-            exec_mem(c, in);
+            exec_mem(c, in, false);
         }
         return in->prot ? 4 : 0;
     case XK_NOP:                                /* as exec_insn(): whatever the condition */
@@ -2414,6 +2447,111 @@ static inline uint32_t epc_hash(uint32_t pc)
     return ((pc >> 1) ^ ((pc >> 28) << 13)) & (C6X_EPC_SIZE - 1);
 }
 
+/*
+ * A record's delay-0 results that may go straight to the register file:
+ * writes become visible at the start of the next cycle, so a direct write
+ * at issue is the same unless another instruction of the packet reads that
+ * register (or writes it: not allowed by the ISA, left alone all the same).
+ * Only packets whose every instruction's register reads are known here:
+ * table fast forms, MVK/MVKH, NOP, loads and stores. Nothing else runs
+ * between the issue and the next cycle's commit in run_plain() (a deferred
+ * DP stage or a pending interrupt makes it return first).
+ */
+static int epc_reads(const C6xInsn *in, uint8_t *rd)
+{
+    int n = 0;
+    if (in->ccr >= 0) {
+        rd[n++] = in->ccr;
+    }
+    switch (in->xk) {
+    case XK_FAST:
+        if (in->fa < 64) rd[n++] = in->fa;
+        if (in->fb < 64) rd[n++] = in->fb;
+        break;
+    case XK_MVKH:
+        rd[n++] = (in->dside << 5) | (in->dst & 31);
+        break;
+    case XK_MVK: case XK_NOP:
+        break;
+    case XK_MEM:
+        rd[n++] = (in->s2side << 5) | (in->src2 & 31);
+        rd[n++] = (in->s2side << 5) | (in->src1 & 31);
+        if (!in->ld) {
+            rd[n++] = (in->tside << 5) | (in->dst & 31);
+            rd[n++] = (in->tside << 5) | ((in->dst & 31) ^ 1);
+        }
+        break;
+    default:
+        /* branches and a few others run by exec_insn(): every register
+         * field counts as read (more than they read, never less) */
+        switch (in->mn) {
+        case MN_CALLP:
+            rd[n++] = 3;
+            rd[n++] = 32 + 3;
+            /* fall through */
+        case MN_B: case MN_BNOP: case MN_BDEC: case MN_ADDKPC:
+        case MN_SPMASK: case MN_SPMASKR:
+            rd[n++] = (in->s2side << 5) | (in->src2 & 31);
+            rd[n++] = (in->side << 5) | (in->src2 & 31);
+            rd[n++] = (in->dside << 5) | (in->dst & 31);
+            rd[n++] = (in->side << 5) | (in->dst & 31);
+            break;
+        default:
+            return -1;
+        }
+        break;
+    }
+    return n;
+}
+
+static int epc_writes(const C6xInsn *in)
+{
+    switch (in->xk) {
+    case XK_FAST: return mn_delay[in->mn] == 0 ? in->fd : -1;
+    case XK_MVK: case XK_MVKH: return (in->dside << 5) | (in->dst & 31);
+    case XK_MEM:                                /* the base update of *R++ and the like */
+        switch (in->mode) {
+        case 0x0: case 0x1: case 0x4: case 0x5: return -1;
+        default: return (in->s2side << 5) | (in->src2 & 31);
+        }
+    default: return -1;
+    }
+}
+
+static void epc_direct(C6xInsn *in, int k)
+{
+    uint8_t rd[C6X_EPC_MAX][8];   /* at most 7 per instruction */
+    int nr[C6X_EPC_MAX];
+
+    for (int j = 0; j < k; j++) {
+        if ((nr[j] = epc_reads(&in[j], rd[j])) < 0) {
+            return;
+        }
+    }
+    for (int j = 0; j < k; j++) {
+        int w = epc_writes(&in[j]), ok = w >= 0;
+        for (int i = 0; ok && i < k; i++) {
+            if (i == j) {
+                continue;
+            }
+            for (int m = 0; m < nr[i]; m++) {
+                ok &= rd[i][m] != w;
+            }
+            ok &= epc_writes(&in[i]) != w;
+            /* a load or a base update of another instruction: its target */
+            if (in[i].xk == XK_MEM) {
+                ok &= ((in[i].s2side << 5) | (in[i].src2 & 31)) != w;
+                ok &= ((in[i].tside << 5) | (in[i].dst & 31)) != w;
+                ok &= ((in[i].tside << 5) | ((in[i].dst & 31) ^ 1)) != w;
+            }
+        }
+        if (ok) {
+            in[j].xk = in[j].xk == XK_FAST ? XK_FASTD : in[j].xk == XK_MVK ? XK_MVKD :
+                       in[j].xk == XK_MVKH ? XK_MVKHD : XK_MEMD;
+        }
+    }
+}
+
 static void run_plain(C674x *c, uint64_t end)
 {
     const C6xInsn **ep = c->ep;
@@ -2552,6 +2690,9 @@ static void run_plain(C674x *c, uint64_t end)
             e->succ_pc = 1;
             e->succ_gen = c->epa_gen;
             e->k = k;
+#ifndef NO_EPC_DIRECT
+            epc_direct(e->in, k);
+#endif
             C6xEPSlot *es = &c->eptab[epc_hash(pc)];
             es->pc = pc;
             es->off = c->epa_used;
