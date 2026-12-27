@@ -340,3 +340,35 @@ chromium_page.py d74 stock and d75 FrankenVerter PASS (card kept, database versi
 against the iteration 9 D74 page, chromium_card.py PASS (d74, d75 stock), chromium_card_synth.py PASS (both), chromium_sound.py
 d75 PASS (radio 1.008x, sound 0.56x); one build earlier: chromium_page.py d75 stock and chromium_card.py d75 FrankenVerter PASS,
 chromium_sound.py d74 PASS (radio 0.994x, sound 0.51x measured over the run, 0.39x on the status line at its end; host load ~13-15).
+
+### Iteration 11: the packet cache was thrashing; Windows installer 0.2.1
+
+Looking at cycles and L2 misses instead of instructions alone (`perf stat -e instructions:u,cycles:u,l2_rqsts.miss:u`)
+showed what the instruction counts had hidden: 79 % of the L2 misses of the live benchmark were in `run_plain()`, at
+the packet-cache tag load, and the cache refilled 6.2 M packets per 10 s (of 137 M issued). Two causes, both fixed:
+- The slot hash `(pc >> 2) ^ ((pc >> 1) & 1) << 12 ^ (pc >> 15)` cancels pc bit 1 against bit 14: `pc` and
+  `pc ^ 0x4002` always land in the same slot, whatever the table size, and the radio's DSP code has many such pairs
+  (5.8 M of the refills were those evictions). Now: the halfword index `pc >> 1` over 2^17 slots (all 256 KB of L2
+  RAM, where the code runs, without collisions; the top nibble moves shared RAM and DDR elsewhere): 0.13 M refills.
+- The table held 16384 fixed slots of 588 bytes (9.6 MB, one 4 KB page per lookup). Now the packet records sit one
+  after another in a 4 MB arena in the order they first ran (code that runs together lies together), and the table
+  holds only `pc` and the record's offset (8 bytes a slot, 1 MB); a full arena starts over (3 times per 10 s).
+Live benchmark (TH-D75, 10 s, squelch open; speaker byte-identical; interleaved runs on the shared host):
+| | host instructions | cycles | L2 misses |
+|---|---|---|---|
+| iteration 10 (fced028) | 79.25 G | 43.6-52.1 G (6 runs, median ~47) | 0.36 G |
+| arena only (72f0381) | 80.48 G | 42.3-51.9 G (9 runs, median ~43) | 0.25 G |
+| arena + hash (40fea93) | 78.50 G | 40.35-40.72 G (3 runs) | 0.21 G |
+Squelch closed: 68.21 -> 67.29 G instructions, 34.6 G cycles, speaker identical. C674x suite (cl6x -O0/-O3) PASS.
+Wasm (Node, `node_dsp2.mjs ENGINE.wasm ready75.bin 12 2 tone.raw@8`, the DSP in its own instance as in the page; speaker
+identical): DSP side 20.45-22.03 s (fced028) -> 18.03-18.90 s (40fea93), interleaved, 3 runs each: about 12-15 % faster.
+Windows installer 0.2.1 (`TH-D74-Emulator-Setup-0.2.1.exe`): panel.py with the microSD card routes of iteration 10 and
+QEMU rebuilt from this tree (the DSP with the cache fix). Tested under wine (installed silently, then the installed
+embeddable Python runs the launcher): import, first boot, main screen, MENU, PTT, and the card routes (GET /api/card is
+4 GiB with an MBR, erase and import restart the radio, the refusal, export after import padded to 4 GiB with the
+same bytes) on TH-D75 V1.03 and TH-D74 V1.11.
+Pages rebuilt at 40fea93 (worker sha256 37f31b248b0e0395...; th-d74 sha256 00270898105670f5..., th-d75 ecd2ec4e16be90a4...):
+chromium_sound.py d75 PASS (radio 0.996x, sound 0.60x over the run, 0.63x on the status line; rx tone RMS 5053) and d74 PASS
+(radio 0.997x, sound 0.56x / 0.49x; RMS 5819) at host load 10-13; iteration 10 on this host: d75 0.56x, d74 0.51x. The gain
+shows in the controlled measurements above; in Chromium it is within the host's noise. chromium_page.py d74 (stock V1.11)
+and d75 (FrankenVerter V1.03, kind 'frank') PASS (card kept, IndexedDB version 1, no network, no page errors).
