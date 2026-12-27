@@ -336,6 +336,7 @@ V1.11 image, outside the repo): start, export (4 GiB) while running, erase (radi
 the export (radio restarts, ready after 6 s), export again equal: PASS. chromium_card_synth.py also drives the three routes.
 The Windows installer is NOT rebuilt (still 0.2.0 at eded6a1, without these routes; nothing in panel.js uses them yet).
 Final pages of iteration 10 (from 6c0f406; the worker unchanged): th-d74 sha256 d027f82020bd5f80..., th-d75 53780766f63eaf75...;
-chromium_page.py d74 stock, d75 stock and d75 FrankenVerter PASS (card kept, database version 1), chromium_rollback.py PASS
-against the iteration 9 D74 page, chromium_card.py PASS (d74, d75 stock, d75 FrankenVerter), chromium_card_synth.py PASS (both),
+chromium_page.py d74 stock and d75 FrankenVerter PASS (card kept, database version 1), chromium_rollback.py PASS
+against the iteration 9 D74 page, chromium_card.py PASS (d74, d75 stock), chromium_card_synth.py PASS (both), chromium_sound.py
+d75 PASS (radio 1.008x, sound 0.56x); one build earlier: chromium_page.py d75 stock and chromium_card.py d75 FrankenVerter PASS,
 chromium_sound.py d74 PASS (radio 0.994x, sound 0.51x measured over the run, 0.39x on the status line at its end; host load ~13-15).
