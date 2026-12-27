@@ -321,3 +321,9 @@ live benchmark (squelch open, speaker identical): c674x_run 38.8 % (of it: commi
 cache tag compare ~8 %), arm_run 15.6 %, step() 12.4 %, exec_mem 9.3 %, ARM fetch 6.0 %: flat, as in iteration 9. The
 packet translator remains the one lever for sound and was not started (it does not fit one iteration with a byte-identical
 speaker as the gate).
+Also dropped: the pending-write queue with 32-bit due cycles (12-byte entries instead of 16): live benchmark 79.25 -> 82.57 G
+open, 68.21 -> 70.83 G closed (speaker identical; the wrap-safe compares cost more than the smaller copies save).
+Final pages of iteration 10 (from b59b90f; the worker unchanged): th-d74 sha256 d1bd4781604561dc..., th-d75 1f19fcd61ee1c80e...;
+chromium_page.py d74 stock, d75 stock and d75 FrankenVerter PASS (card kept, database version 1), chromium_rollback.py PASS
+against the iteration 9 D74 page, chromium_card.py PASS (d74, d75 stock, d75 FrankenVerter), chromium_card_synth.py PASS (both),
+chromium_sound.py d74 PASS (sound 0.39x at host load ~15).
