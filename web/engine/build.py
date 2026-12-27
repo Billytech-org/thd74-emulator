@@ -10,7 +10,7 @@ OUT = HERE / 'dist'
 OBJ = OUT / 'obj'
 CC = [sys.executable, '-m', 'ziglang', 'cc', '-target', 'wasm32-wasi']
 OPT = os.environ.get('THD7X_WASM_OPT', '-O2')                     # experiments (-O3 gives the same wasm as -O2)
-CFLAGS = [OPT, '-std=gnu11', '-DTHD7X_LITE', '-D_WASI_EMULATED_SIGNAL', '-DNO_FN', f'-I{WEB}/shim/include', f'-I{M}']
+CFLAGS = [OPT, '-g0', '-std=gnu11', '-DTHD7X_LITE', '-D_WASI_EMULATED_SIGNAL', '-DNO_FN', f'-I{WEB}/shim/include', f'-I{M}']
 XFLAGS = os.environ.get("THD7X_WASM_CFLAGS", "").split()       # experiments (remove dist/obj first); also linked with
 CFLAGS += XFLAGS
 srcs = [WEB / 'lite' / 'engine.c', WEB / 'core' / 'arm926.c', *sorted((WEB / 'shim').glob('*.c')),
@@ -26,7 +26,8 @@ for s in srcs:
         subprocess.run(CC + CFLAGS + ['-c', str(s), '-o', str(o)], check=True)
     objs.append(str(o))
 wasm = OUT / 'thd7x-engine.wasm'
-subprocess.run(CC + ['-O2', '-mexec-model=reactor', *XFLAGS, *objs, '-o', str(wasm), '-lm'], check=True)
+# -s: no debug sections, so no build-machine paths (source and libc directories) end up in the published page
+subprocess.run(CC + ['-O2', '-s', '-mexec-model=reactor', *XFLAGS, *objs, '-o', str(wasm), '-lm'], check=True)
 b64 = base64.b64encode(wasm.read_bytes()).decode()
 # wrapped in a named function so that the worker can start a second copy of itself (the DSP worker) from a blob it
 # makes: under file:// a worker may not start one from the page's blob URL (origin null)
