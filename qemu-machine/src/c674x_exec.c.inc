@@ -644,10 +644,17 @@ static void exec_mem(C674x *c, const C6xInsn *in, bool direct)
         case MN_LDBU: wr32(c, ts, d, mem_rd(c, addr, 1), 4); break;
         case MN_LDH: wr32(c, ts, d, (uint32_t)(int32_t)(int16_t)mem_rd(c, addr, 2), 4); break;
         case MN_LDHU: wr32(c, ts, d, mem_rd(c, addr, 2), 4); break;
-        case MN_LDDW: case MN_LDNDW:
+        case MN_LDDW: case MN_LDNDW: {
+            const uint8_t *p = ram_ptr(c, addr, 8);   /* both words in one RAM range: one lookup */
+            if (p) {
+                wr32(c, ts, d & ~1, p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24, 4);
+                wr32(c, ts, d | 1, p[4] | p[5] << 8 | p[6] << 16 | (uint32_t)p[7] << 24, 4);
+                break;
+            }
             wr32(c, ts, d & ~1, mem_rd(c, addr, 4), 4);
             wr32(c, ts, d | 1, mem_rd(c, addr + 4, 4), 4);
             break;
+        }
         case MN_PLD:
             break;
         default:                                /* LDW, LDNW, LL */
@@ -659,10 +666,18 @@ static void exec_mem(C674x *c, const C6xInsn *in, bool direct)
         switch (in->mn) {
         case MN_STB: mem_wr(c, addr, REG(ts, d), 1); break;
         case MN_STH: mem_wr(c, addr, REG(ts, d), 2); break;
-        case MN_STDW: case MN_STNDW:
+        case MN_STDW: case MN_STNDW: {
+            uint8_t *p = ram_ptr(c, addr, 8);
+            if (p) {
+                uint32_t lo = REG(ts, d & ~1), hi = REG(ts, d | 1);
+                p[0] = lo; p[1] = lo >> 8; p[2] = lo >> 16; p[3] = lo >> 24;
+                p[4] = hi; p[5] = hi >> 8; p[6] = hi >> 16; p[7] = hi >> 24;
+                break;
+            }
             mem_wr(c, addr, REG(ts, d & ~1), 4);
             mem_wr(c, addr + 4, REG(ts, d | 1), 4);
             break;
+        }
         default:
             mem_wr(c, addr, REG(ts, d), 4);
             break;
