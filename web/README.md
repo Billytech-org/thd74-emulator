@@ -291,3 +291,33 @@ records in the existing store so that a rollback to an older page still opens th
 commit after 0950a19): th-d74 sha256 d1ebfbc9121b84d6..., th-d75 0e7b4d3948f4e72b...; chromium_page.py d74, d75 stock and
 d75 FrankenVerter PASS (card kept, database still version 1); `web/tests/chromium_rollback.py NEW OLD UPDATER WORKDIR` PASS
 with the iteration 8 D74 page as OLD (it lists and starts the image; the new page finds its card again).
+
+### Iteration 10: microSD card export / import / erase in the web pages
+
+`web/page/backend.js` (the page side; the engine and the worker are unchanged, worker sha256 9800d83c4f5ff93a... as in
+iteration 9) now gives the page these calls, for a button in panel.js (faces lane) to use:
+- `thd7xBackend.cardDownload(name?)`: saves the card as `th-d74-microsd.img` / `th-d75-microsd.img`, a 4 GiB raw image
+  (MBR, FAT32 partition at 4 MiB): write it to a real card with any image writer, or mount it. `cardExport()` returns the
+  same as a Blob: the stored 64 KB chunks plus one shared zero chunk, so it costs no memory beyond the chunks (export of a
+  fresh card 6-13 s in headless Chromium here). A running radio is asked to save first and the export waits until the
+  chunks are in IndexedDB (without that, an export right after the radio wrote its folder missed it: found by the test).
+- `thd7xBackend.cardImport(File|Blob)`: a raw card image up to 4 GiB (a smaller one sits at the start of the 4 GiB card)
+  replaces this radio's card; read 4 MiB at a time, only chunks that are not all zero are stored (4 GiB in 6-10 s here).
+  A running radio is stopped and started again on the new card. Refused with a clear text: not whole 512-byte sectors,
+  no 55 AA signature in the first sector, bigger than 4 GiB. Progress and the outcome in `state().card`
+  (`{on, size, busy, what, fraction, error, done}`).
+- `thd7xBackend.cardErase()`: the card goes; the next start makes a blank one. `cardChunkCount()` for tests.
+The desktop needs none of this: its card is the file RUN/card.img (`panel.py --make-card`), the same raw format, so a card
+exported from the web page can be used as the desktop's card.img and back.
+Tests: `web/tests/chromium_card.py d74|d75 UPDATER OUTDIR` (export refused before any card; the radio's card exported as
+4 GiB with the radio's folder KENWOOD/ in the FAT32 root directory; export equal to the stored chunks; erase; the exported
+image imported back gives the same chunks; the radio restarts on it; the three refusals leave the card alone; no network,
+no page errors): PASS on TH-D74 V1.11, TH-D75 V1.03 stock and FrankenVerter. `web/tests/chromium_card_synth.py d74|d75`
+(no updater, no Kenwood bytes: a synthetic sparse 4 GiB card back byte for byte at five marks, one in the last sector; a
+1 GiB image exported as 4 GiB with zeros after; erase): PASS on both pages.
+Measured and dropped this iteration: wasm with `-mbulk-memory -mnontrapping-fptoint -msign-ext` (Node, D75 8 s with the DSP,
+same speaker output: 26.7/23.5 s vs 26.4/24.2 s for the current build, within noise). A fresh native profile of the
+live benchmark (squelch open, speaker identical): c674x_run 38.8 % (of it: commit() ~24 %, exec_one dispatch ~8 %, packet
+cache tag compare ~8 %), arm_run 15.6 %, step() 12.4 %, exec_mem 9.3 %, ARM fetch 6.0 %: flat, as in iteration 9. The
+packet translator remains the one lever for sound and was not started (it does not fit one iteration with a byte-identical
+speaker as the gate).
