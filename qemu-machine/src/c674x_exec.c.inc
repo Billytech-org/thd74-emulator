@@ -1855,10 +1855,13 @@ static int sp_delay(int field, int ii)
     return stg * ii + cyc;
 }
 
+static void lrec_abort(C674x *c);
+
 static void sp_start(C674x *c, const C6xInsn *in)
 {
     /* clear the state, not the instruction buffer (refilled while loading) */
     memset(&c->sp, 0, offsetof(typeof(c->sp), buf));
+    lrec_abort(c);                              /* a recording belongs to one invocation */
     memset(c->sp.nslot, 0, sizeof(c->sp.nslot));
     c->sp.active = true;
     c->sp.fresh = true;
@@ -2069,6 +2072,292 @@ static inline int pending_irq(C674x *c)
     return p ? __builtin_ctz(p) : 0;
 }
 
+/* ------------------------------------------------- SPLOOP loading replay */
+
+/*
+ * The first iteration of a software-pipelined loop (loading) runs through
+ * step(): the body comes from memory while earlier stages issue from the
+ * buffer. The same loop loads the same way every invocation, so the first
+ * time step() records each loading cycle (the memory packet's instructions,
+ * the issue order of the packet with the buffer entries, the entries it
+ * adds) and run_loading() replays it while every condition step() would test
+ * holds: no branch in flight, no idle, no zero-trip or reload, the same
+ * nop_left state, every buffer entry still inside its iterations. Anything
+ * else falls back to step() for the rest of that loading.
+ */
+#define C6X_LREC_CYC 48
+#ifdef LRSTAT
+static unsigned long lrs[8];
+#define LRS(i) (lrs[i]++)
+static void __attribute__((destructor)) lrs_print(void)
+{
+    fprintf(stderr, "lrstat: replay_cyc %lu step_load_cyc %lu rec_start %lu rec_done %lu rec_abort %lu find_miss %lu bail %lu copy %lu\n",
+            lrs[0], lrs[1], lrs[2], lrs[3], lrs[4], lrs[5], lrs[6], lrs[7]);
+}
+#else
+#define LRS(i) ((void)0)
+#endif
+#define C6X_LREC_TAB 1024
+typedef struct C6xLCyc {
+    uint32_t pc, next;
+    uint8_t mem;                /* a memory packet issued (nop_left was 0) */
+    uint8_t nmem, n;            /* memory instructions, all instructions */
+    uint8_t nadd, r;            /* buffer entries added, their slot (k % ii) */
+    uint8_t ninsn, nslot;       /* buffer counts after the cycle */
+    uint8_t addi[C6X_EP_MAX];   /* memory instruction index of each added entry */
+    uint16_t moff;              /* its memory instructions: pool[moff ...] */
+    uint8_t ord[C6X_EP_MAX + C6X_LOOPBUF]; /* issue order: < 16 memory, else 16 + buffer index */
+} C6xLCyc;
+typedef struct C6xLRec {
+    uint32_t pc, gen;
+    uint8_t ii, kind, creg, z;
+    bool on;                    /* the scratch record: recording */
+    int ncyc;
+    int spk_mn, spk_n;          /* the SPKERNEL(R) of the last cycle */
+    uint32_t pool_off, npool;   /* byte offset of the instruction copies, their count */
+    C6xLCyc cyc[];
+} C6xLRec;
+#define LREC_POOL(r) ((C6xInsn *)((char *)(r) + (r)->pool_off))
+#define LREC_SCRATCH (sizeof(C6xLRec) + C6X_LREC_CYC * sizeof(C6xLCyc) + C6X_LREC_CYC * C6X_EP_MAX * sizeof(C6xInsn))
+
+static unsigned lrec_hash(uint32_t pc)
+{
+    return (pc * 0x9e3779b1u) >> 22;            /* C6X_LREC_TAB = 2^10 */
+}
+
+static C6xLRec *lrec_find(C674x *c, uint32_t pc)
+{
+    C6xLRec *r = c->lrtab ? c->lrtab[lrec_hash(pc)] : NULL;
+    if (r && r->pc == pc && r->gen == c->epa_gen && r->ii == c->sp.ii &&
+        r->kind == c->sp.kind && r->creg == c->sp.creg && r->z == c->sp.z) {
+        return r;
+    }
+#ifdef LRSTAT
+    if (c->sp.k == 0) {
+        static unsigned long why[4]; static uint32_t pcs[64]; static int npcs;
+        why[!r ? 0 : r->pc != pc ? 1 : r->gen != c->epa_gen ? 2 : 3]++;
+        int f = 0;
+        for (int i = 0; i < npcs; i++) f |= pcs[i] == pc;
+        if (!f && npcs < 64) pcs[npcs++] = pc;
+        if (((why[0] + why[1] + why[2] + why[3]) & 0x3ffff) == 0)
+            fprintf(stderr, "lrfind: empty %lu pc %lu gen %lu other %lu loops %d gen %u\n", why[0], why[1], why[2], why[3], npcs, c->epa_gen);
+    }
+#endif
+    return NULL;
+}
+
+static void lrec_abort(C674x *c)
+{
+    if (c->lrcur && c->lrcur->on) {
+        LRS(4);
+        c->lrcur->on = false;
+    }
+}
+
+/* step(): one loading cycle k ran (ep[0..n), nmem from memory), ninsn0 entries before it */
+static void lrec_cycle(C674x *c, int k, uint32_t pc, uint32_t next, bool mem_ok,
+                       const C6xInsn *const *ep, int n, int nmem, unsigned mask,
+                       int ninsn0, bool last)
+{
+    C6xLRec *rec = c->lrcur;
+    if (k == 0) {
+        lrec_abort(c);
+        if (!c->lrtab || lrec_find(c, pc)) {
+            return;
+        }
+        LRS(2);
+        if (!c->lrcur) {
+            c->lrcur = malloc(LREC_SCRATCH);
+        }
+        rec = c->lrcur;
+        rec->on = true;
+        rec->pool_off = sizeof(C6xLRec) + C6X_LREC_CYC * sizeof(C6xLCyc);
+        rec->npool = 0;
+        rec->pc = pc;
+        rec->gen = c->epa_gen;
+        rec->ii = c->sp.ii;
+        rec->kind = c->sp.kind;
+        rec->creg = c->sp.creg;
+        rec->z = c->sp.z;
+        rec->ncyc = 0;
+    }
+    if (!rec || !rec->on) {
+        return;
+    }
+    if (rec->ncyc != k || k >= C6X_LREC_CYC || c->nbr || c->idle || c->sp.zero ||
+        c->sp.reloaded || c->sp.reload_ok || c->sp.old.on || rec->gen != c->epa_gen ||
+        c->sp.ninsn >= C6X_LOOPBUF) {
+#ifdef LRSTAT
+        static unsigned long ab[12];
+        ab[rec->ncyc != k ? 0 : k >= C6X_LREC_CYC ? 1 : c->nbr ? 3 : c->idle ? 4 : c->sp.zero ? 5 :
+           c->sp.reloaded ? 6 : c->sp.reload_ok ? 7 : c->sp.old.on ? 8 : rec->gen != c->epa_gen ? 9 : 10]++;
+        if ((++ab[11] & 0xffff) == 0)
+            fprintf(stderr, "lrabort: ncyc %lu cap %lu skipped %lu nbr %lu idle %lu zero %lu rel %lu rok %lu old %lu gen %lu full %lu pc %x k %d\n",
+                    ab[0], ab[1], ab[2], ab[3], ab[4], ab[5], ab[6], ab[7], ab[8], ab[9], ab[10], rec->pc, k);
+#endif
+        lrec_abort(c);
+        return;
+    }
+    C6xLCyc *cy = &rec->cyc[k];
+    cy->pc = pc;
+    cy->next = next;
+    cy->mem = mem_ok;
+    cy->nmem = nmem;
+    cy->moff = rec->npool;
+    for (int i = 0; i < nmem; i++) {
+        LREC_POOL(rec)[rec->npool++] = *ep[i];
+    }
+    /* the buffer entries step() considers this cycle, before the iteration
+     * limit (k - lc < started * ii, tested again at replay): those loaded
+     * in earlier cycles of this slot that SPMASK does not mask */
+    uint8_t cand[C6X_LOOPBUF];
+    int nc = 0, r = c->sp.kr;
+    for (int j = 0; j < c->sp.nslot[r]; j++) {
+        const C6xLoopInsn *e = &c->sp.buf[c->sp.slot[r][j]];
+        if (k - e->lc > 0 && !(mask & e->insn.umask)) {
+            cand[nc++] = c->sp.slot[r][j];
+        }
+    }
+    int m = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < nmem; i++) {
+            if (ep[i]->st == pass) {
+                cy->ord[m++] = i;
+            }
+        }
+        for (int j = 0; j < nc; j++) {
+            if (c->sp.buf[cand[j]].insn.st == pass) {
+                cy->ord[m++] = 16 + cand[j];
+            }
+        }
+    }
+    cy->n = m;
+    cy->nadd = 0;
+    for (int i = 0; mem_ok && i < nmem; i++) {
+        const C6xInsn *in = ep[i];
+        if (in->unit == U_N || (mask & in->umask) || (in->mn == MN_BNOP && in->x == 0xff)) {
+            continue;
+        }
+        cy->addi[cy->nadd++] = i;
+    }
+    if (ninsn0 + cy->nadd != c->sp.ninsn) {
+        lrec_abort(c);
+        return;
+    }
+    cy->r = c->sp.kr;
+    cy->ninsn = c->sp.ninsn;
+    cy->nslot = c->sp.nslot[c->sp.kr];
+    rec->ncyc = k + 1;
+    if (last) {
+        rec->spk_mn = -1;
+        for (int i = 0; i < nmem; i++) {
+            if (ep[i]->mn == MN_SPKERNEL || ep[i]->mn == MN_SPKERNELR) {
+                rec->spk_mn = ep[i]->mn;
+                rec->spk_n = ep[i]->n;
+            }
+        }
+        unsigned h = lrec_hash(rec->pc);
+        size_t sc = sizeof(C6xLRec) + rec->ncyc * sizeof(C6xLCyc);
+        C6xLRec *f = malloc(sc + rec->npool * sizeof(C6xInsn));
+        memcpy(f, rec, sc);
+        memcpy((char *)f + sc, LREC_POOL(rec), rec->npool * sizeof(C6xInsn));
+        f->pool_off = sc;
+        f->on = false;
+        free(c->lrtab[h]);
+        c->lrtab[h] = f;
+        rec->on = false;
+        c->sp.btag = c->lrtab[h];
+        LRS(3);
+    }
+}
+
+/* replay loading cycles while step() would do exactly what was recorded */
+static void run_loading(C674x *c, uint64_t end)
+{
+    C6xLRec *rec = c->sp.lrec;
+    if (c->sp.k == 0) {
+        rec = c->sp.lrec = lrec_find(c, c->pc);
+    }
+    if (!rec) {
+        LRS(5);
+        return;
+    }
+    bool copy = c->sp.btag != rec;
+    while (c->cycle < end) {
+        int k = c->sp.k;
+        if (k >= rec->ncyc || !c->sp.active || !c->sp.loading || c->sp.fresh || c->sp.reloaded ||
+            c->sp.zero || c->sp.reload_ok || c->sp.old.on || c->nbr || c->idle || c->halted ||
+            rec->gen != c->epa_gen) {
+            break;
+        }
+        const C6xLCyc *cy = &rec->cyc[k];
+        const C6xInsn *min = LREC_POOL(rec) + cy->moff;
+        if (cy->mem != (c->nop_left == 0) || (cy->mem && cy->pc != c->pc)) {
+            LRS(6);
+            break;
+        }
+        LRS(0);
+        c->sp.kvalid = 0;
+        if (c->npend) {
+            commit(c, c->cycle);
+        }
+        if (c->ndfr) {
+            run_deferred(c, false);
+        }
+        if (!cy->mem) {
+            c->nop_left--;
+            c->nop_cycles++;
+        }
+        if (c->sp.creg) {
+            c->sp.cond[k & 3] = cond_true(c, c->sp.creg, c->sp.z);
+        }
+        int nops = 0;
+        if (cy->n) {
+            uint32_t next = cy->next;
+            int lim = c->sp.started * c->sp.ii, m = 0;
+            for (int i = 0; i < cy->n; i++) {
+                int o = cy->ord[i];
+                if (o < 16) {
+                    int nn = exec_one(c, &min[o], next);
+                    nops = nn > nops ? nn : nops;
+                    m++;
+                } else if (k - c->sp.buf[o - 16].lc < lim) {
+                    exec_one(c, &c->sp.buf[o - 16].insn, next);
+                    m++;
+                }
+            }
+            c->insns += m;
+            c->packets += m != 0;
+        }
+        if (copy) {
+            LRS(7);
+            c->sp.btag = NULL;
+            for (int i = 0; i < cy->nadd; i++) {
+                C6xLoopInsn *e = &c->sp.buf[cy->ninsn - cy->nadd + i];
+                e->insn = min[cy->addi[i]];
+                e->lc = k;
+                c->sp.slot[cy->r][cy->nslot - cy->nadd + i] = cy->ninsn - cy->nadd + i;
+            }
+        }
+        c->sp.ninsn = cy->ninsn;
+        c->sp.nslot[cy->r] = cy->nslot;
+        if (k == rec->ncyc - 1) {
+            c->sp.loading = false;
+            c->sp.dynlen = k + 1;
+            c->sp.delay = rec->spk_mn == MN_SPKERNEL ? sp_delay(rec->spk_n, c->sp.ii) : 0;
+            c->sp.kernelr = rec->spk_mn == MN_SPKERNELR;
+            c->sp.fetch = false;
+            c->sp.btag = rec;
+        }
+        if (cy->mem) {
+            c->pc = cy->next;
+            c->nop_left = nops;
+        }
+        sp_end_cycle(c);
+        c->cycle++;
+    }
+}
+
 static void step(C674x *c)
 {
     const C6xInsn **ep = c->ep;
@@ -2245,7 +2534,14 @@ static void step(C674x *c)
 
     /* SPLOOP bookkeeping */
     if (c->sp.active && !c->sp.fresh) {
+        bool was_loading = c->sp.loading;
+        int ninsn0 = c->sp.ninsn;
+        if (was_loading) {
+            LRS(1);
+            c->sp.lrec = NULL;                  /* this loading no longer follows its record */
+        }
         if (c->sp.loading && mem_ok) {
+            c->sp.btag = NULL;
             for (int i = 0; i < nmem; i++) {
                 const C6xInsn *in = ep[i];
                 if (in->unit == U_N || (mask & in->umask) ||
@@ -2269,6 +2565,10 @@ static void step(C674x *c)
                     c->sp.fetch = false;
                 }
             }
+        }
+        if (was_loading && !c->sp.reloaded && ((c->lrcur && c->lrcur->on) || c->sp.k == 0)) {
+            lrec_cycle(c, c->sp.k, c->pc, next, mem_ok, ep, n, nmem, mask, ninsn0,
+                       !c->sp.loading);
         }
         /* SPMASKR in the post-SPLOOP code: the reload point */
         if (mem_ok && c->sp.reload_ok && !c->sp.loading) {
@@ -2318,6 +2618,7 @@ void c674x_init(C674x *c, const C6xMem *mem)
     c->eptab = calloc(C6X_EPC_SIZE, sizeof(C6xEPSlot));
     c->eparena = malloc(C6X_EPA_SIZE);
     c->pg = calloc(1 << 16, sizeof(uintptr_t));
+    c->lrtab = calloc(C6X_LREC_TAB, sizeof(C6xLRec *));
     for (int i = 0; i < c->mem.nram; i++) {
         uint32_t b = c->mem.ram[i].base, sz = c->mem.ram[i].size;
         for (uint32_t a = (b + 0xffff) & ~0xffffu; a >= b && a - b + 0x10000 <= sz && a - b + 0x10000 > a - b; a += 0x10000) {
@@ -2340,6 +2641,13 @@ void c674x_free(C674x *c)
     c->eptab = NULL;
     free(c->eparena);
     c->eparena = NULL;
+    for (int i = 0; c->lrtab && i < C6X_LREC_TAB; i++) {
+        free(c->lrtab[i]);
+    }
+    free(c->lrtab);
+    c->lrtab = NULL;
+    free(c->lrcur);
+    c->lrcur = NULL;
 }
 
 void c674x_reset(C674x *c, uint32_t pc)
@@ -2830,6 +3138,15 @@ uint64_t c674x_run(C674x *c, uint64_t cycles)
                 continue;
             }
         }
+#ifndef NO_RUN_LOADING
+        if (c->sp.active && c->sp.loading && !c->sp.fresh && !c->nbp && !c->trace && !c->cache) {
+            uint64_t c0 = c->cycle;
+            run_loading(c, end);
+            if (c->cycle != c0) {
+                continue;
+            }
+        }
+#endif
 #ifndef NO_RUN_KERNEL
         if (c->sp.active && !c->sp.loading && !c->sp.fetch && !c->nbp && !c->trace && !c->cache) {
             uint64_t c0 = c->cycle;

@@ -211,6 +211,7 @@ typedef struct C674x {
         bool reload_go;     /* SPMASKR issued: reload starts next cycle */
         struct { bool on; int base, started, first, end; } old;
         int ninsn;
+        struct C6xLRec *lrec;   /* run_loading(): this invocation's loading cycles so far came from it */
         uint16_t kvalid;    /* run_kernel(): stages whose issue list is built */
         C6xLoopInsn buf[C6X_LOOPBUF];
         /* buffer entries by loading cycle mod ii, the cycles they issue on */
@@ -221,6 +222,8 @@ typedef struct C674x {
         uint8_t kn[C6X_MAXII];
         int16_t kminlc[C6X_MAXII], kmaxlc[C6X_MAXII];
         uint8_t kidx[C6X_MAXII][C6X_LOOPBUF];
+        /* the loading record whose buffer contents buf[] holds (kept across invocations) */
+        const struct C6xLRec *btag;
     } sp;
 
     /* double-precision ops that read operand high halves after E1 */
@@ -243,6 +246,10 @@ typedef struct C674x {
     uint8_t *eparena;
     uint32_t epa_used, epa_resets;
     uint32_t epa_gen;       /* counts every start-over of the arena (chaining) */
+    /* SPLOOP loading records (run_loading): loop body pc -> the first
+     * iteration's cycles as step() ran them; one being recorded */
+    struct C6xLRec **lrtab;
+    struct C6xLRec *lrcur;
     /* RAM pages of 64 KB wholly inside one mem.ram range: host - base, 0 if not */
     uintptr_t *pg;
 
